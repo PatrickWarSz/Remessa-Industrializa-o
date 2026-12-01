@@ -9,3 +9,5 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 - Cobertura de industrialização: o colchão de segurança é calculado como fração da média de vendas de 3 meses (SAFETY_RATIO em src/lib/ownCoverage.ts); a cobertura é calculada a partir de dados brutos para ficar reconciliável.
+- Resale decision summaries use shared pure functions and sum shortages per company/model/size, never net across items; this prevents surplus hiding uncovered sales.
+- Resale closing records an allocation, not proof of invoice issuance; label projections separately from recorded balances to avoid false fiscal assurance.

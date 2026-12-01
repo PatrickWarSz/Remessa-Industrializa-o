@@ -1,3 +1,6 @@
+import { ResaleCoverage } from "@/components/ResaleCoverage";
+import { allocateCoverage, decisionFor } from "@/lib/resaleDecision";
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from "@/components/ui/alert-dialog";
 import { SAFETY_RATIO } from "@/lib/ownCoverage";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -15,7 +18,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { int, shiftLabel, type Company, type Period } from "@/lib/domain";
 import {
   ALL_SIZES,
-  allocateNeed,
   allocateNote,
   fetchAllocations,
   fetchCodeMap,
@@ -36,7 +38,6 @@ import {
   type CounterNoteItem,
   type CoverageRow,
   type ResaleAllocation,
-  type ResaleCycle,
   type ResaleModel,
 } from "@/lib/resale";
 import { friendlyError } from "@/lib/dbError";
@@ -186,6 +187,22 @@ function Revenda() {
   const pendingNotes = notes.filter((n) => n.status === "pendente");
   const pendingItems = noteItems.filter((i) => pendingNotes.some((n) => n.id === i.note_id));
   const unmapped = codeMap.filter((c) => !c.model_id && !c.is_own);
+  const historyLabels = [...periods].filter((p) => sales.some((s) => s.period_id === p.id))
+    .sort((a, b) => labelValue(b.label) - labelValue(a.label)).slice(0, 3)
+    .map((p) => p.reference_label || shiftLabel(p.label, -1));
+  const unknownSales = sales.filter((s) => {
+    const m = codeMap.find((c) => c.company_id === s.company_id && c.code === s.code);
+    return !m || (!m.is_own && !m.model_id);
+  }).reduce((sum, s) => sum + s.qty, 0);
+  const unknownPending = pendingItems.filter((i) => !i.model_id || !models.some((m) => m.id === i.model_id)).length;
+  const keys = ["companies", "periods", "resale_models", "resale_code_map", "resale_sales", "counter_notes", "counter_note_items", "resale_cycles", "resale_allocations"];
+  const queryError = keys.some((k) => qc.getQueryState([k])?.status === "error");
+  const queriesReady = keys.every((k) => qc.getQueryState([k])?.status === "success");
+  if (queryError || !queriesReady) return <section className="p-6">
+    <h1 className="text-xl font-bold">Revenda</h1>
+    <p className="mt-3 text-muted-foreground">{queryError ? "Não foi possível carregar todos os dados. Nenhuma sugestão será calculada com dados incompletos." : "Carregando vendas, notas e histórico…"}</p>
+    {queryError && <Button className="mt-4" onClick={() => refresh(keys)}>Tentar novamente</Button>}
+  </section>;
 
   return (
     <div className="space-y-6">
@@ -204,6 +221,10 @@ function Revenda() {
         </p>
       </div>
 
+      {(unknownSales > 0 || unknownPending > 0) && <div role="alert" className="border-l-2 border-destructive bg-secondary/40 p-4 text-sm">
+        <strong>Conferência incompleta</strong> · {int(unknownSales)} peças vendidas sem modelo confirmado e {unknownPending} itens do balcão sem modelo válido.
+        <p className="mt-1">Confirme os códigos e os itens antes de fechar. A cobertura abaixo não inclui vendas sem identificação.</p>
+      </div>}
       <Tabs defaultValue="notas">
         <TabsList>
           <TabsTrigger value="notas">Notas de balcão ({pendingNotes.length})</TabsTrigger>
@@ -231,6 +252,8 @@ function Revenda() {
             companies={resaleCompanies}
             pendingItems={pendingItems}
             pendingNoteIds={pendingNotes.map((n) => n.id)}
+            coverageRows={coverage.rows}
+            blocked={unknownSales > 0 || unknownPending > 0}
             reference={reference}
             deficit={coverage.deficit}
             stock={coverage.stock}
@@ -243,7 +266,7 @@ function Revenda() {
         </TabsContent>
 
         <TabsContent value="cobertura" className="pt-4">
-          <Coverage rows={coverage.rows} monthLabel={null} cycles={cycles} />
+          <ResaleCoverage rows={coverage.rows} cushion={cushion} pendingQty={pendingItems.reduce((sum, i) => sum + i.qty, 0)} referenceLabel={referencePeriod?.label ?? null} historyLabels={historyLabels} />
         </TabsContent>
 
         <TabsContent value="codigos" className="pt-4">
@@ -581,6 +604,8 @@ function Notes({
 function Rateio({
   models,
   companies,
+  coverageRows,
+  blocked,
   pendingItems,
   pendingNoteIds,
   reference,
@@ -590,6 +615,8 @@ function Rateio({
   referenceLabel,
   onClosed,
 }: {
+  coverageRows: CoverageRow[];
+  blocked: boolean;
   cushion: Map<string, Map<string, number>>;
   models: ResaleModel[];
   companies: Company[];
@@ -602,6 +629,8 @@ function Rateio({
   onClosed: () => void;
 }) {
   const [alloc, setAlloc] = useState<Record<string, string>>({});
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [mode, setMode] = useState("need");
 
   const rows = useMemo(() => {
     const map = new Map<string, { modelId: string; size: string; qty: number }>();
@@ -669,13 +698,16 @@ function Rateio({
     const next: Record<string, string> = {};
     for (const r of rows) {
       if (mode === "need") {
-        for (const [cid, q] of allocateNeed(r.qty, targetFor(r.modelId, r.size)))
+        for (const [cid, q] of allocateCoverage(r.qty, openBalance(r.modelId, r.size) ?? new Map(), targetFor(r.modelId, r.size)))
           next[key(r.modelId, r.size, cid)] = String(q);
         continue;
       }
       // Peso da sobra: vendas do tamanho; senão do modelo; senão quem tem histórico.
       const weights = reference.get(refKey(r.modelId, r.size)) ?? modelReference.get(r.modelId) ?? new Map();
-      let res = allocateNote(r.qty, targetFor(r.modelId, r.size), weights);
+      const target = targetFor(r.modelId, r.size);
+      let res = allocateCoverage(r.qty, openBalance(r.modelId, r.size) ?? new Map(), target);
+      const remaining = r.qty - [...res.values()].reduce((a, b) => a + b, 0);
+      for (const [cid, q] of allocateNote(remaining, new Map(), weights)) res.set(cid, (res.get(cid) ?? 0) + q);
       if (!res.size && companies[0]) res = new Map([[companies[0].id, r.qty]]);
       for (const [cid, q] of res) next[key(r.modelId, r.size, cid)] = String(q);
     }
@@ -683,11 +715,12 @@ function Rateio({
   };
 
   const suggest = (mode: "need" | "full") => {
+    setMode(mode);
     setAlloc(buildSuggestion(mode));
     toast.success(
       mode === "need"
-        ? "Preenchido só com o necessário — o resto fica guardado no balcão"
-        : "Nota cheia distribuída — tudo vira estoque fiscal",
+        ? "Sugestão preenchida: falta nas vendas primeiro, depois reserva"
+        : "Nota cheia distribuída — confira o excedente antes de fechar",
     );
   };
 
@@ -696,16 +729,21 @@ function Rateio({
   useEffect(() => {
     const sig =
       rows.map((r) => `${r.modelId}|${r.size}|${r.qty}`).join(";") +
-      `#${reference.size}#${deficit.size}`;
+      JSON.stringify([...reference].map(([k, v]) => [k, [...v]])) +
+      JSON.stringify([...deficit].map(([k, v]) => [k, [...v]])) +
+      JSON.stringify([...stock].map(([k, v]) => [k, [...v]])) +
+      JSON.stringify([...cushion].map(([k, v]) => [k, [...v]]));
     if (!rows.length || !reference.size || autoFilled.current === sig) return;
     autoFilled.current = sig;
+    setMode("need");
     setAlloc(buildSuggestion());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, reference, deficit, companies, models]);
+  }, [rows, reference, deficit, stock, cushion, companies, models]);
 
 
   const close = useMutation({
     mutationFn: async () => {
+      if (blocked) throw new Error("Confirme os códigos e itens antes de fechar o ciclo.");
       const payload = rows.flatMap((r) =>
         companies
           .map((c) => ({ c, qty: val(key(r.modelId, r.size, c.id)) }))
@@ -855,8 +893,26 @@ function Rateio({
     return acc + Math.max(0, r.qty - need);
   }, 0);
 
+  const proposed = rows.reduce((sum, r) => sum + companies.reduce((a, c) => a + val(key(r.modelId, r.size, c.id)), 0), 0);
+  const pending = rows.reduce((sum, r) => sum + r.qty, 0);
+  const remainingShortage = coverageRows.reduce((sum, r) => sum + decisionFor(r.sold, r.entered, 0, val(key(r.modelId, r.size, r.companyId))).uncovered, 0);
+  const totalNeed = coverageRows.reduce((sum, r) => sum + decisionFor(r.sold, r.entered, cushion.get(refKey(r.modelId, r.size))?.get(r.companyId) ?? 0).need, 0);
+  const invalid = rows.some((r) => companies.some((c) => {
+    const q = Number(alloc[key(r.modelId, r.size, c.id)] ?? 0);
+    return !Number.isFinite(q) || q < 0 || !Number.isInteger(q);
+  }) || companies.reduce((a, c) => a + val(key(r.modelId, r.size, c.id)), 0) > r.qty);
   return (
     <div className="space-y-6">
+      <section className="border-b border-border pb-5">
+        <h2 className="text-lg font-bold">Decisão deste ciclo</h2>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[["Disponível no balcão", pending], ["Necessidade + reserva", totalNeed], ["Na mensagem atual", proposed], ["Saldo pendente após ciclo", Math.max(0, pending - proposed)]].map(([label, q]) => <div key={String(label)} className="border-l-2 border-border pl-3"><p className="text-xs text-muted-foreground">{label}</p><p className="num mt-1 text-xl font-bold">{int(Number(q))} peças</p></div>)}
+        </div>
+        <p className="mt-4 text-sm">{mode === "full" ? "Nota cheia: inclui excedente além da necessidade e da reserva." : mode === "manual" ? "Distribuição manual: confira o saldo previsto por item." : "Só o necessário: cobre primeiro faltas nas vendas e depois completa a reserva de 40%."}</p>
+        <p className="mt-2 text-xs text-muted-foreground">Esta é uma sugestão de rateio, não uma comprovação de nota fiscal nem cálculo de imposto. Compra já recebida exige documentação adequada; saldo pendente não autoriza adiar obrigação fiscal.</p>
+        {remainingShortage > 0 && <p role="alert" className="mt-3 text-sm font-semibold text-destructive">Atenção: {int(remainingShortage)} peças de vendas continuarão sem cobertura registrada após esta distribuição, inclusive itens ausentes do balcão.</p>}
+        {invalid && <p role="alert" className="mt-3 text-sm text-destructive">Use quantidades inteiras, não negativas e dentro do disponível no balcão.</p>}
+      </section>
       <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -869,7 +925,7 @@ function Rateio({
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => suggest("need")}>
-              <Wand2 className="size-4" /> Só o necessário (menos imposto)
+              <Wand2 className="size-4" /> Só o necessário + reserva
             </Button>
             <Button variant="outline" onClick={() => suggest("full")}>
               Nota cheia (tudo para estoque)
@@ -921,13 +977,14 @@ function Rateio({
                           value={alloc[k] ?? ""}
                           inputMode="numeric"
                           className="num h-9 w-20 text-center"
-                          onChange={(e) => setAlloc((prev) => ({ ...prev, [k]: e.target.value }))}
+                          onChange={(e) => { setMode("manual"); setAlloc((prev) => ({ ...prev, [k]: e.target.value })); }}
                         />
                         <span className="num text-xs text-muted-foreground">
                           {ref
                             ? `ref.: ${int(ref)} vendidas (${Math.round((ref / (total || 1)) * 100)}%)`
                             : "sem histórico"}
                           {falta > 0 ? ` · falta ${int(falta)}` : ""}
+                          {` · reserva ${int(cushion.get(refKey(r.modelId, r.size))?.get(c.id) ?? 0)} · saldo previsto ${int((stock.get(refKey(r.modelId, r.size))?.get(c.id) ?? 0) - falta + val(k))}`}
                           {(stock.get(refKey(r.modelId, r.size))?.get(c.id) ?? 0) > 0
                             ? ` · estoque ${int(stock.get(refKey(r.modelId, r.size))?.get(c.id) ?? 0)}`
                             : ""}
@@ -943,13 +1000,11 @@ function Rateio({
 
         {overOrder > 0 && (
           <p className="mb-1 mt-4 text-xs text-muted-foreground">
-            {int(overOrder)} pç não precisam de nota agora (as empresas já têm estoque acima da
-            reserva de 40% da média de 3 meses). Se ficarem fora da mensagem, voltam como
-            "SALDO DO BALCÃO" pendente e entram nos próximos ciclos quando houver necessidade.
+            {int(overOrder)} peças disponíveis excedem a necessidade calculada por item. O que ficar fora da mensagem será registrado como "SALDO DO BALCÃO" pendente, não como estoque fiscal.
           </p>
         )}
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <Button onClick={() => close.mutate()} disabled={close.isPending}>
+          <Button onClick={() => setConfirmOpen(true)} disabled={close.isPending || blocked || invalid || proposed === 0}>
             Fechar ciclo e gerar mensagem
           </Button>
           {excess.length > 0 && (
@@ -961,7 +1016,15 @@ function Rateio({
         </div>
       </section>
 
-      {preview && <MessageBlock title="Prévia da mensagem" text={preview} />}
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Conferir fechamento do ciclo</AlertDialogTitle><AlertDialogDescription>
+          A mensagem terá {int(proposed)} peças. O saldo pendente será de {int(Math.max(0, pending - proposed))} peças.
+          {remainingShortage > 0 ? ` Ainda faltarão ${int(remainingShortage)} peças para cobrir vendas registradas.` : " A distribuição cobre as vendas identificadas no sistema."}
+          {excess.length > 0 ? ` Excedente além da reserva: ${int(excess.reduce((a, e) => a + e.qty, 0))} peças.` : ""}
+          Fechar registra o rateio; confirme a emissão e os dados da nota com o fornecedor. Não é validação fiscal.
+        </AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Voltar e revisar</AlertDialogCancel><AlertDialogAction onClick={() => close.mutate()}>Confirmar rateio</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+      </AlertDialog>
+      {preview ? <MessageBlock title="Prévia da mensagem · distribuição proposta" text={preview} /> : <p className="text-sm text-muted-foreground">Nenhuma peça na mensagem. Se as vendas e a reserva estiverem cobertas, não há necessidade calculada neste ciclo.</p>}
     </div>
   );
 }
@@ -1411,138 +1474,3 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/* ----------------------------- cobertura fiscal ---------------------------- */
-
-function Coverage({
-  rows,
-  monthLabel,
-  cycles,
-}: {
-  rows: CoverageRow[];
-  monthLabel: string | null;
-  cycles: ResaleCycle[];
-}) {
-  const [onlyOff, setOnlyOff] = useState(true);
-
-  const sold = rows.reduce((a, r) => a + r.sold, 0);
-  const entered = rows.reduce((a, r) => a + r.entered, 0);
-  const diff = entered - sold;
-  const pct = sold ? Math.round((entered / sold) * 100) : 0;
-  const cyclesInMonth = cycles.filter((c) => !monthLabel || monthOf(c.closed_on) === monthLabel);
-
-  const byCompany = new Map<string, { name: string; sold: number; entered: number }>();
-  for (const r of rows) {
-    const cur = byCompany.get(r.companyId) ?? { name: r.companyName, sold: 0, entered: 0 };
-    cur.sold += r.sold;
-    cur.entered += r.entered;
-    byCompany.set(r.companyId, cur);
-  }
-
-  const visible = onlyOff ? rows.filter((r) => r.sold !== r.entered) : rows;
-
-  if (!rows.length) {
-    return (
-      <div className="rounded-lg border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-        Nenhuma venda de revenda importada para comparar. Importe a planilha do mês fechado.
-      </div>
-    );
-  }
-
-  const state = (r: { sold: number; entered: number }) =>
-    r.entered === r.sold ? "ok" : r.entered < r.sold ? `pedir ${int(r.sold - r.entered)}` : `estoque ${int(r.entered - r.sold)}`;
-
-  return (
-    <div className="space-y-6">
-      <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-bold">
-              Cobertura fiscal {monthLabel ? `· ${monthLabel}` : "· acumulado"}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              Saldo corrido desde 08/2026: Entrou (notas faturadas) − Vendeu (planilhas). Sobra = estoque; falta = pedir nota. Ciclos:
-              {cyclesInMonth.length}. Notas pendentes só contam depois de
-              fechar o ciclo.
-            </p>
-          </div>
-          <div className="num flex flex-wrap gap-6 text-sm">
-            <span>
-              vendido <strong className="text-foreground">{int(sold)}</strong>
-            </span>
-            <span>
-              entrou em nota <strong className="text-foreground">{int(entered)}</strong>
-            </span>
-            <span className={diff < 0 ? "text-destructive" : "text-foreground"}>
-              diferença{" "}
-              <strong>
-                {diff > 0 ? "+" : ""}
-                {int(diff)} ({pct}%)
-              </strong>
-            </span>
-          </div>
-        </div>
-
-        <div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-          {[...byCompany.values()]
-            .filter((c) => c.sold || c.entered)
-            .sort((a, b) => b.sold - a.sold)
-            .map((c) => (
-              <div key={c.name} className="rounded border border-border p-3">
-                <p className="text-sm font-bold">{c.name}</p>
-                <p className="num text-xs text-muted-foreground">
-                  vendeu {int(c.sold)} · entrou {int(c.entered)}
-                </p>
-                <Badge className="mt-1" variant={c.sold === c.entered ? "default" : "secondary"}>
-                  {state(c)}
-                </Badge>
-              </div>
-            ))}
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-bold">Por modelo e tamanho</h3>
-          <Button variant="secondary" size="sm" onClick={() => setOnlyOff((v) => !v)}>
-            {onlyOff ? "Mostrar tudo" : "Mostrar só o desequilibrado"}
-          </Button>
-        </div>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Modelo</TableHead>
-              <TableHead>Tam.</TableHead>
-              <TableHead>Empresa</TableHead>
-              <TableHead className="text-right">Vendeu</TableHead>
-              <TableHead className="text-right">Entrou</TableHead>
-              <TableHead className="text-right">Situação</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visible.map((r) => (
-              <TableRow key={`${r.modelId}|${r.size}|${r.companyId}`}>
-                <TableCell className="font-medium">{r.modelName}</TableCell>
-                <TableCell>{r.size || "único"}</TableCell>
-                <TableCell>{r.companyName}</TableCell>
-                <TableCell className="num text-right">{int(r.sold)}</TableCell>
-                <TableCell className="num text-right">{int(r.entered)}</TableCell>
-                <TableCell
-                  className={`num text-right ${r.entered < r.sold ? "text-destructive" : "text-muted-foreground"}`}
-                >
-                  {state(r)}
-                </TableCell>
-              </TableRow>
-            ))}
-            {!visible.length && (
-              <TableRow>
-                <TableCell colSpan={6} className="text-center text-sm text-muted-foreground">
-                  Tudo equilibrado.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </section>
-    </div>
-  );
-}
