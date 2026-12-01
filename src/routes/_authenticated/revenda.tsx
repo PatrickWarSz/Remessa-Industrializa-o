@@ -292,12 +292,48 @@ function Notes({
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [supplier, setSupplier] = useState("");
   const [doc, setDoc] = useState("");
-  const [draft, setDraft] = useState<{ modelId: string; size: string; qty: string }[]>([
-    { modelId: "", size: "", qty: "" },
-  ]);
+  const [draft, setDraft] = useState<{ modelId: string; size: string; qty: string }[]>([]);
+  const [quickModelId, setQuickModelId] = useState("");
+  const [quickQty, setQuickQty] = useState<Record<string, string>>({});
+  const gradeInputs = useRef<Array<HTMLInputElement | null>>([]);
 
   const modelName = (id: string | null) => models.find((m) => m.id === id)?.name ?? "—";
-  const sizesOf = (id: string) => models.find((m) => m.id === id)?.sizes ?? ALL_SIZES;
+  const quickModel = models.find((m) => m.id === quickModelId);
+  const quickSizes = quickModel ? (quickModel.sizes.length ? quickModel.sizes : ALL_SIZES) : [];
+  const quickTotal = quickSizes.reduce((total, size) => total + (Number(quickQty[size]) || 0), 0);
+  const draftTotal = draft.reduce((total, row) => total + (Number(row.qty) || 0), 0);
+
+  /** Adiciona a grade inteira de uma vez e soma tamanhos repetidos do mesmo modelo. */
+  const addGrade = () => {
+    if (!quickModelId) {
+      toast.error("Escolha o modelo");
+      return;
+    }
+    const rows = quickSizes
+      .map((size) => ({ modelId: quickModelId, size, qty: quickQty[size] ?? "" }))
+      .filter((row) => Number(row.qty) > 0);
+    if (!rows.length) {
+      toast.error("Digite a quantidade de ao menos um tamanho");
+      return;
+    }
+
+    setDraft((prev) => {
+      const next = [...prev];
+      for (const row of rows) {
+        const index = next.findIndex((item) => item.modelId === row.modelId && item.size === row.size);
+        if (index >= 0) {
+          const current = next[index];
+          if (current) current.qty = String((Number(current.qty) || 0) + Number(row.qty));
+        } else {
+          next.push(row);
+        }
+      }
+      return next;
+    });
+    setQuickQty({});
+    gradeInputs.current = [];
+    toast.success(`${rows.length} ${rows.length === 1 ? "tamanho adicionado" : "tamanhos adicionados"}`);
+  };
 
   const save = useMutation({
     mutationFn: async () => {
@@ -324,7 +360,9 @@ function Notes({
       toast.success("Nota lançada");
       setSupplier("");
       setDoc("");
-      setDraft([{ modelId: "", size: "", qty: "" }]);
+      setDraft([]);
+      setQuickModelId("");
+      setQuickQty({});
       onChange();
     },
     onError: (e: Error) =>
@@ -362,72 +400,138 @@ function Notes({
           </Field>
         </div>
 
-        <div className="mt-4 space-y-2">
-          {draft.map((row, i) => (
-            <div key={i} className="flex flex-wrap items-center gap-2">
-              <Select
-                value={row.modelId}
-                onValueChange={(v) =>
-                  setDraft((prev) => prev.map((r, j) => (j === i ? { ...r, modelId: v, size: "" } : r)))
-                }
-              >
-                <SelectTrigger className="h-9 w-72">
-                  <SelectValue placeholder="Modelo" />
-                </SelectTrigger>
-                <SelectContent>
-                  {models.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Select
-                value={row.size}
-                onValueChange={(v) => setDraft((prev) => prev.map((r, j) => (j === i ? { ...r, size: v } : r)))}
-              >
-                <SelectTrigger className="h-9 w-28">
-                  <SelectValue placeholder="Tam." />
-                </SelectTrigger>
-                <SelectContent>
-                  {(row.modelId ? sizesOf(row.modelId) : ALL_SIZES).map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {s}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Input
-                value={row.qty}
-                inputMode="numeric"
-                placeholder="Qtd"
-                className="num w-24 text-center"
-                onChange={(e) => setDraft((prev) => prev.map((r, j) => (j === i ? { ...r, qty: e.target.value } : r)))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") setDraft((prev) => [...prev, { modelId: "", size: "", qty: "" }]);
-                }}
-              />
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => setDraft((prev) => (prev.length > 1 ? prev.filter((_, j) => j !== i) : prev))}
-              >
-                <Trash2 className="size-4 text-destructive" />
-              </Button>
-            </div>
-          ))}
-          <div className="flex gap-2 pt-1">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setDraft((prev) => [...prev, { modelId: "", size: "", qty: "" }])}
-            >
-              <Plus className="size-4" /> Item
-            </Button>
-            <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
-              Lançar nota
-            </Button>
+        <div className="mt-5 rounded-lg border border-border bg-secondary/20 p-4">
+          <div className="mb-3">
+            <h3 className="font-bold">Lançamento rápido por grade</h3>
+            <p className="text-sm text-muted-foreground">
+              Escolha o modelo uma vez e preencha todos os tamanhos de uma só vez.
+            </p>
           </div>
+          <Field label="Modelo">
+            <Select
+              value={quickModelId}
+              onValueChange={(value) => {
+                setQuickModelId(value);
+                setQuickQty({});
+                gradeInputs.current = [];
+              }}
+            >
+              <SelectTrigger className="mt-1 w-full sm:w-96">
+                <SelectValue placeholder="Escolha o modelo" />
+              </SelectTrigger>
+              <SelectContent>
+                {models.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+
+          {quickModel && (
+            <div className="mt-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+                {quickSizes.map((size, index) => (
+                  <Field key={size} label={size || "Único"}>
+                    <Input
+                      ref={(element) => {
+                        gradeInputs.current[index] = element;
+                      }}
+                      aria-label={`Quantidade tamanho ${size || "único"}`}
+                      value={quickQty[size] ?? ""}
+                      inputMode="numeric"
+                      placeholder="0"
+                      className="num text-center"
+                      onChange={(e) =>
+                        setQuickQty((prev) => ({
+                          ...prev,
+                          [size]: e.target.value.replace(/[^\d]/g, ""),
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key !== "Enter") return;
+                        e.preventDefault();
+                        if (index < quickSizes.length - 1) gradeInputs.current[index + 1]?.focus();
+                        else addGrade();
+                      }}
+                    />
+                  </Field>
+                ))}
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <Button type="button" onClick={addGrade} disabled={!quickTotal}>
+                  <Plus className="size-4" /> Adicionar grade à nota
+                </Button>
+                <span className="num text-sm text-muted-foreground">
+                  {quickTotal ? `${int(quickTotal)} peças nesta grade` : "Digite só os tamanhos que vieram"}
+                </span>
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Dica: Enter passa para o próximo tamanho; no último, adiciona a grade.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {draft.length > 0 && (
+          <div className="mt-5 overflow-hidden rounded-lg border border-border">
+            <div className="flex items-center justify-between gap-3 border-b border-border bg-secondary/30 px-4 py-3">
+              <h3 className="font-bold">Itens desta nota</h3>
+              <span className="num text-sm font-bold">{int(draftTotal)} peças</span>
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Modelo</TableHead>
+                  <TableHead className="w-24">Tamanho</TableHead>
+                  <TableHead className="w-32">Quantidade</TableHead>
+                  <TableHead className="w-14" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {draft.map((row, index) => (
+                  <TableRow key={`${row.modelId}|${row.size}`}>
+                    <TableCell className="font-medium">{modelName(row.modelId)}</TableCell>
+                    <TableCell>{row.size || "Único"}</TableCell>
+                    <TableCell>
+                      <Input
+                        aria-label={`Quantidade de ${modelName(row.modelId)} ${row.size}`}
+                        value={row.qty}
+                        inputMode="numeric"
+                        className="num h-9 w-24 text-center"
+                        onChange={(e) =>
+                          setDraft((prev) =>
+                            prev.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? { ...item, qty: e.target.value.replace(/[^\d]/g, "") }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Remover ${modelName(row.modelId)} ${row.size}`}
+                        onClick={() => setDraft((prev) => prev.filter((_, itemIndex) => itemIndex !== index))}
+                      >
+                        <Trash2 className="size-4 text-destructive" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+
+        <div className="mt-5">
+          <Button onClick={() => save.mutate()} disabled={save.isPending || !draftTotal}>
+            {save.isPending ? "Lançando..." : "Lançar nota"}
+          </Button>
         </div>
       </section>
 
