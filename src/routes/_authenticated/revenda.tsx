@@ -323,7 +323,11 @@ function Notes({
         const index = next.findIndex((item) => item.modelId === row.modelId && item.size === row.size);
         if (index >= 0) {
           const current = next[index];
-          if (current) current.qty = String((Number(current.qty) || 0) + Number(row.qty));
+          if (current)
+            next[index] = {
+              ...current,
+              qty: String((Number(current.qty) || 0) + Number(row.qty)),
+            };
         } else {
           next.push(row);
         }
@@ -393,10 +397,10 @@ function Notes({
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="num w-40" />
           </Field>
           <Field label="Fornecedor">
-            <Input value={supplier} onChange={(e) => setSupplier(e.target.value)} className="w-56" />
+            <Input aria-label="Fornecedor" value={supplier} onChange={(e) => setSupplier(e.target.value)} className="w-56" />
           </Field>
           <Field label="Nº da nota">
-            <Input value={doc} onChange={(e) => setDoc(e.target.value)} className="num w-32" />
+            <Input aria-label="Nº da nota" value={doc} onChange={(e) => setDoc(e.target.value)} className="num w-32" />
           </Field>
         </div>
 
