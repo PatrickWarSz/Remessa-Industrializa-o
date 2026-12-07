@@ -18,6 +18,7 @@ export type Database = {
         Row: {
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           user_id: string
         }
@@ -35,6 +36,7 @@ export type Database = {
           sort_order: number
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -63,6 +65,7 @@ export type Database = {
           size: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -108,6 +111,7 @@ export type Database = {
           status: string
           supplier: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           cycle_id?: string | null
@@ -154,6 +158,7 @@ export type Database = {
           qty_m: number
           qty_p: number
         }
+        ComputedFields: never
         Insert: {
           color?: string
           created_at?: string
@@ -203,6 +208,7 @@ export type Database = {
           period_id: string | null
           shipment_id: string | null
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           created_at?: string
@@ -260,6 +266,7 @@ export type Database = {
           sort_order: number
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -278,6 +285,90 @@ export type Database = {
         }
         Relationships: []
       }
+      invoice_confirmations: {
+        Row: {
+          cancelled_at: string | null
+          company_id: string
+          confirmed_at: string
+          confirmed_by: string
+          id: string
+          issued_on: string
+          reference: string
+          scope: string
+          source_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cancelled_at?: string | null
+          company_id: string
+          confirmed_at?: string
+          confirmed_by?: string
+          id?: string
+          issued_on: string
+          reference: string
+          scope: string
+          source_id: string
+        }
+        Update: {
+          cancelled_at?: string | null
+          company_id?: string
+          confirmed_at?: string
+          confirmed_by?: string
+          id?: string
+          issued_on?: string
+          reference?: string
+          scope?: string
+          source_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_confirmations_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      invoice_history_acknowledgments: {
+        Row: {
+          cancelled_at: string | null
+          company_id: string
+          confirmed_at: string
+          id: string
+          reference: string
+          scope: string
+          source_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          cancelled_at?: string | null
+          company_id: string
+          confirmed_at?: string
+          id?: string
+          reference?: string
+          scope: string
+          source_id: string
+        }
+        Update: {
+          cancelled_at?: string | null
+          company_id?: string
+          confirmed_at?: string
+          id?: string
+          reference?: string
+          scope?: string
+          source_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoice_history_acknowledgments_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       periods: {
         Row: {
           closed_at: string | null
@@ -289,6 +380,7 @@ export type Database = {
           reopened_at: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           closed_at?: string | null
           created_at?: string
@@ -322,6 +414,7 @@ export type Database = {
           user_id: string | null
           yield_per_kg: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -356,6 +449,7 @@ export type Database = {
           own_group: string
           size: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           company_id: string
@@ -407,6 +501,7 @@ export type Database = {
           qty: number
           size: string
         }
+        ComputedFields: never
         Insert: {
           company_id?: string | null
           company_name?: string
@@ -460,6 +555,7 @@ export type Database = {
           id: string
           label: string
         }
+        ComputedFields: never
         Insert: {
           closed_on?: string
           created_at?: string
@@ -482,6 +578,7 @@ export type Database = {
           sizes: string[]
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -509,6 +606,7 @@ export type Database = {
           period_id: string
           qty: number
         }
+        ComputedFields: never
         Insert: {
           code: string
           company_id: string
@@ -558,6 +656,7 @@ export type Database = {
           qty_sheet: number
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           created_at?: string
@@ -609,6 +708,7 @@ export type Database = {
           user_id: string | null
           yield_per_kg: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           group_name: string
@@ -653,6 +753,7 @@ export type Database = {
           title: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           company_id?: string | null
           created_at?: string
@@ -701,10 +802,18 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      active_invoice_confirmations: {
+        Row: {
+          company_id: string | null
+          scope: string | null
+          source_id: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
     }
     Functions: {
-      is_internal_app: { Args: never; Returns: boolean }
+      is_internal_app: { Args: Record<PropertyKey, never>; Returns: boolean }
     }
     Enums: {
       [_ in never]: never
