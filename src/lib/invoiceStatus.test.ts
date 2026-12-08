@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { confirmationFor, invoiceInputError, invoiceStage, type InvoiceConfirmation, type InvoiceSource } from "./invoiceStatus";
 import { ownCoverage } from "./ownCoverage";
+import { confirmedResaleAllocations, type ResaleAllocation } from "./resale";
 
 const source: InvoiceSource = { scope: "own", sourceId: "shipment", companyId: "cr", label: "11/2026", companyName: "CR", qty: 140, closed: false };
 const confirmation: InvoiceConfirmation = { id: "note", scope: "own", source_id: "shipment", company_id: "cr", reference: "123", issued_on: "2026-12-07", confirmed_at: "2026-12-07", cancelled_at: null };
@@ -21,5 +22,12 @@ describe("emissão não é fechamento", () => {
     expect(actual?.need).toBe(240);
     expect(projection?.prior).toBe(40);
     expect(projection?.need).toBe(100);
+  });
+  it("rateio fechado sem confirmação não entra como nota de revenda", () => {
+    const allocation: ResaleAllocation = { id: "a", cycle_id: "cycle", model_id: "samba", model_name: "Samba", size: "M", company_id: "cr", company_name: "CR", qty: 100 };
+    const resaleConfirmation = { ...confirmation, scope: "resale", source_id: "cycle" };
+    expect(confirmedResaleAllocations([allocation], [])).toEqual([]);
+    expect(confirmedResaleAllocations([allocation], [resaleConfirmation])).toEqual([allocation]);
+    expect(confirmedResaleAllocations([allocation], [{ ...resaleConfirmation, company_id: "rc" }])).toEqual([]);
   });
 });

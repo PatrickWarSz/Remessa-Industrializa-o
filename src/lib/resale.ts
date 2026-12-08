@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { confirmationFor, type InvoiceConfirmation } from "@/lib/invoiceStatus";
 
 export type ResaleModel = {
   id: string;
@@ -204,6 +205,11 @@ export type CoverageRow = {
   sold: number;
   entered: number;
 };
+
+/** Somente o rateio cuja empresa teve a emissão confirmada entra na cobertura fiscal real. */
+export function confirmedResaleAllocations(allocations: ResaleAllocation[], records: InvoiceConfirmation[]) {
+  return allocations.filter((a) => a.company_id && confirmationFor(records, "resale", a.cycle_id, a.company_id));
+}
 
 /** "2026-08-19" -> "08/2026" */
 export const monthOf = (isoDate: string) => {

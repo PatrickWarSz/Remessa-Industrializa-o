@@ -1,5 +1,7 @@
 import { ResaleCoverage } from "@/components/ResaleCoverage";
 import { allocateCoverage, decisionFor } from "@/lib/resaleDecision";
+import { confirmationFor, type InvoiceConfirmation, type InvoiceSource } from "@/lib/invoiceStatus";
+import { useInvoiceConfirmations } from "@/lib/useInvoiceConfirmations";
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from "@/components/ui/alert-dialog";
 import { SAFETY_RATIO } from "@/lib/ownCoverage";
 import { createFileRoute } from "@tanstack/react-router";
@@ -26,6 +28,7 @@ import {
   fetchNoteItems,
   fetchNotes,
   fetchResaleSales,
+  confirmedResaleAllocations,
   guessModel,
   guessSize,
   norm,
@@ -110,6 +113,8 @@ function Revenda() {
     queryKey: ["resale_allocations"],
     queryFn: fetchAllocations,
   });
+  const confirmations = useInvoiceConfirmations();
+  const invoiceRecords = confirmations.data ?? [];
 
   const refresh = (keys: string[]) => keys.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
 
@@ -152,34 +157,46 @@ function Revenda() {
     );
   }, [periods, sales, codeMap, models]);
 
-  /** Cobertura fiscal: saldo corrido = tudo que entrou em nota − tudo que foi vendido. */
+  /** Confirmado e previsto usam as mesmas vendas; só muda quais rateios entram na conta. */
   const COVERAGE_START = 202608;
-  const coverage = useMemo(
-    () =>
-      resaleCoverage({
-        sales,
-        codeMap,
-        models,
-        allocations,
-        cycles,
-        periodId: null,
-        // Acumulado: todo mês importado x todos os ciclos já fechados. As notas do
-        // balcão entram com atraso (compro no mês seguinte ao que vendi), então
-        // recortar por mês mostrava falta onde a nota já existe.
-        // Saldo corrido a partir de 08/2026: meses de venda anteriores foram cobertos
-        // por notas de antes do programa e ficam fora da conta.
-        periodIds: periods
-          .filter((p) => sales.some((s) => s.period_id === p.id))
-          .filter((p) => {
-            const [m, y] = String((p as { reference_label?: string }).reference_label || p.label).split("/");
-            return Number(y) * 100 + Number(m) >= COVERAGE_START;
-          })
-          .map((p) => p.id),
-        monthLabel: null,
-        companies,
-      }),
-    [sales, codeMap, models, allocations, cycles, periods, companies],
-  );
+  const coverages = useMemo(() => {
+    const periodIds = periods
+      .filter((p) => sales.some((s) => s.period_id === p.id))
+      .filter((p) => {
+        const [m, y] = String(p.reference_label || p.label).split("/");
+        return Number(y) * 100 + Number(m) >= COVERAGE_START;
+      })
+      .map((p) => p.id);
+    const input = { sales, codeMap, models, cycles, periodId: null, periodIds, monthLabel: null, companies };
+    const confirmedAllocations = confirmedResaleAllocations(allocations, invoiceRecords);
+    return {
+      planned: resaleCoverage({ ...input, allocations }),
+      confirmed: resaleCoverage({ ...input, allocations: confirmedAllocations }),
+    };
+  }, [sales, codeMap, models, allocations, cycles, periods, companies, invoiceRecords]);
+
+  /** Um registro por ciclo e empresa para conferir a emissão depois do fechamento. */
+  const invoiceSources = useMemo<InvoiceSource[]>(() => cycles.flatMap((cycle) => {
+    const byCompany = new Map<string, number>();
+    for (const a of allocations.filter((x) => x.cycle_id === cycle.id && x.qty > 0)) {
+      const companyId = a.company_id ?? companies.find((c) => norm(c.name) === norm(a.company_name))?.id;
+      if (companyId) byCompany.set(companyId, (byCompany.get(companyId) ?? 0) + a.qty);
+    }
+    return [...byCompany].map(([companyId, qty]) => ({
+      scope: "resale",
+      sourceId: cycle.id,
+      companyId,
+      companyName: companies.find((c) => c.id === companyId)?.name ?? "—",
+      label: cycle.label,
+      qty,
+      closed: true,
+    }));
+  }), [cycles, allocations, companies]);
+  const awaitingInvoiceQty = invoiceSources
+    .filter((s) => !confirmationFor(invoiceRecords, "resale", s.sourceId, s.companyId))
+    .reduce((sum, s) => sum + s.qty, 0);
+
+  const coverage = coverages.planned;
 
 
 
@@ -195,7 +212,7 @@ function Revenda() {
     return !m || (!m.is_own && !m.model_id);
   }).reduce((sum, s) => sum + s.qty, 0);
   const unknownPending = pendingItems.filter((i) => !i.model_id || !models.some((m) => m.id === i.model_id)).length;
-  const keys = ["companies", "periods", "resale_models", "resale_code_map", "resale_sales", "counter_notes", "counter_note_items", "resale_cycles", "resale_allocations"];
+  const keys = ["companies", "periods", "resale_models", "resale_code_map", "resale_sales", "counter_notes", "counter_note_items", "resale_cycles", "resale_allocations", "invoice_confirmations"];
   const queryError = keys.some((k) => qc.getQueryState([k])?.status === "error");
   const queriesReady = keys.every((k) => qc.getQueryState([k])?.status === "success");
   if (queryError || !queriesReady) return <section className="p-6">
@@ -259,6 +276,7 @@ function Revenda() {
             stock={coverage.stock}
             cushion={cushion}
             referenceLabel={referencePeriod?.label ?? null}
+            awaitingInvoiceQty={awaitingInvoiceQty}
             onClosed={() =>
               refresh(["counter_notes", "counter_note_items", "resale_cycles", "resale_allocations"])
             }
@@ -266,7 +284,17 @@ function Revenda() {
         </TabsContent>
 
         <TabsContent value="cobertura" className="pt-4">
-          <ResaleCoverage rows={coverage.rows} cushion={cushion} pendingQty={pendingItems.reduce((sum, i) => sum + i.qty, 0)} referenceLabel={referencePeriod?.label ?? null} historyLabels={historyLabels} />
+          <ResaleCoverage
+            confirmedRows={coverages.confirmed.rows}
+            projectedRows={coverages.planned.rows}
+            cushion={cushion}
+            pendingQty={pendingItems.reduce((sum, i) => sum + i.qty, 0)}
+            awaitingInvoiceQty={awaitingInvoiceQty}
+            sources={invoiceSources}
+            records={invoiceRecords}
+            referenceLabel={referencePeriod?.label ?? null}
+            historyLabels={historyLabels}
+          />
         </TabsContent>
 
         <TabsContent value="codigos" className="pt-4">
@@ -289,6 +317,7 @@ function Revenda() {
             cycles={cycles}
             allocations={allocations}
             models={models}
+            records={invoiceRecords}
             onChange={() =>
               refresh(["counter_notes", "resale_cycles", "resale_allocations"])
             }
@@ -613,6 +642,7 @@ function Rateio({
   stock,
   cushion,
   referenceLabel,
+  awaitingInvoiceQty,
   onClosed,
 }: {
   coverageRows: CoverageRow[];
@@ -626,6 +656,7 @@ function Rateio({
   stock: Map<string, Map<string, number>>;
   reference: Map<string, Map<string, number>>;
   referenceLabel: string | null;
+  awaitingInvoiceQty: number;
   onClosed: () => void;
 }) {
   const [alloc, setAlloc] = useState<Record<string, string>>({});
@@ -910,6 +941,7 @@ function Rateio({
         </div>
         <p className="mt-4 text-sm">{mode === "full" ? "Nota cheia: inclui excedente além da necessidade e da reserva." : mode === "manual" ? "Distribuição manual: confira o saldo previsto por item." : "Só o necessário: cobre primeiro faltas nas vendas e depois completa a reserva de 40%."}</p>
         <p className="mt-2 text-xs text-muted-foreground">Esta é uma sugestão de rateio, não uma comprovação de nota fiscal nem cálculo de imposto. Compra já recebida exige documentação adequada; saldo pendente não autoriza adiar obrigação fiscal.</p>
+        {awaitingInvoiceQty > 0 && <p className="mt-3 border-l-2 border-accent bg-secondary/40 p-3 text-sm"><strong>{int(awaitingInvoiceQty)} peças aguardam confirmação de emissão.</strong> Elas não entram como estoque confirmado, mas ficam descontadas desta sugestão para você não pedir a mesma nota duas vezes.</p>}
         {remainingShortage > 0 && <p role="alert" className="mt-3 text-sm font-semibold text-destructive">Atenção: {int(remainingShortage)} peças de vendas continuarão sem cobertura registrada após esta distribuição, inclusive itens ausentes do balcão.</p>}
         {invalid && <p role="alert" className="mt-3 text-sm text-destructive">Use quantidades inteiras, não negativas e dentro do disponível no balcão.</p>}
       </section>
@@ -1394,11 +1426,13 @@ function History({
   cycles,
   allocations,
   models,
+  records,
   onChange,
 }: {
   cycles: Awaited<ReturnType<typeof fetchCycles>>;
   allocations: ResaleAllocation[];
   models: ResaleModel[];
+  records: InvoiceConfirmation[];
   onChange: () => void;
 }) {
   const reopen = useMutation({
@@ -1432,6 +1466,7 @@ function History({
         const rows = allocations.filter((a) => a.cycle_id === c.id);
         const total = rows.reduce((a, r) => a + r.qty, 0);
         const text = buildMessage(rows, models);
+        const confirmed = rows.some((a) => a.company_id && confirmationFor(records, "resale", c.id, a.company_id));
         return (
           <section key={c.id} className="rounded-lg border border-border bg-card p-5 shadow-sm">
             <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -1450,8 +1485,8 @@ function History({
                 >
                   <Copy className="size-4" /> Copiar
                 </Button>
-                <Button variant="ghost" size="sm" onClick={() => reopen.mutate(c.id)}>
-                  <RotateCcw className="size-4" /> Reabrir
+                <Button variant="ghost" size="sm" disabled={confirmed || reopen.isPending} title={confirmed ? "Desfaça as confirmações de nota deste ciclo na Cobertura fiscal antes de reabrir." : undefined} onClick={() => reopen.mutate(c.id)}>
+                  <RotateCcw className="size-4" /> {confirmed ? "Nota confirmada" : "Reabrir"}
                 </Button>
               </div>
             </div>
