@@ -1,3 +1,5 @@
+import { CoverageDetails } from "@/components/CoverageDetails";
+import { CoverageNextSteps } from "@/components/CoverageNextSteps";
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Package, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +10,7 @@ import { InvoiceConfirmationPanel } from "@/components/InvoiceConfirmationPanel"
 import { int } from "@/lib/domain";
 import { refKey, type CoverageRow } from "@/lib/resale";
 import { decisionFor, summarizeCoverage } from "@/lib/resaleDecision";
-import type { InvoiceConfirmation, InvoiceSource } from "@/lib/invoiceStatus";
+import { confirmationFor, type InvoiceConfirmation, type InvoiceSource } from "@/lib/invoiceStatus";
 
 export function ResaleCoverage({
   confirmedRows,
@@ -48,7 +50,21 @@ export function ResaleCoverage({
         (filter === "reserve" && d.shortage === 0 && d.reserveGap > 0) || (filter === "covered" && d.need === 0));
   });
 
+  const decisionCompanies = [...new Map([...confirmedRows, ...projectedRows].map((r) => [r.companyId, r.companyName])).entries()].map(([id, name]) => ({
+    id, name,
+    need: summarizeCoverage(projectedRows.filter((r) => r.companyId === id), reserveFor).need,
+    shortage: summarizeCoverage(confirmedRows.filter((r) => r.companyId === id), reserveFor).shortage,
+    pending: sources.filter((s) => s.companyId === id && !confirmationFor(records, s.scope, s.sourceId, s.companyId)).reduce((sum, s) => sum + s.qty, 0),
+  }));
   return <div className="space-y-6">
+    <section>
+      <h2 className="text-lg font-bold">O que fazer agora</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Recomendação com vendas e reserva de 40%, descontando os pedidos já preparados.</p>
+      <CoverageNextSteps companies={decisionCompanies} />
+      <p className="mt-2 text-xs text-muted-foreground">O programa não consulta a SEFAZ nem confirma emissão sozinho.</p>
+    </section>
+    {awaitingInvoiceQty > 0 && <InvoiceConfirmationPanel sources={sources} records={records} />}
+    <CoverageDetails>
     <section className="border-b border-border pb-6">
       <h2 className="text-lg font-bold">Revenda · notas e previsão separadas</h2>
       <p className="mt-1 text-sm text-muted-foreground">Vendas desde 08/2026 até {referenceLabel ?? "a última importação"}. Fechar o ciclo guarda o rateio; a cobertura confirmada só muda quando você confere a nota emitida.</p>
@@ -103,6 +119,7 @@ export function ResaleCoverage({
         })}{!visible.length && <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">Nenhum item nesta seleção.</TableCell></TableRow>}</TableBody>
       </Table>
     </section>
-    <InvoiceConfirmationPanel sources={sources} records={records} />
+    </CoverageDetails>
+    {awaitingInvoiceQty === 0 && <CoverageDetails label="Ver notas já conferidas"><InvoiceConfirmationPanel sources={sources} records={records} /></CoverageDetails>}
   </div>;
 }

@@ -1,5 +1,7 @@
+import { CoverageDetails } from "@/components/CoverageDetails";
+import { CoverageNextSteps } from "@/components/CoverageNextSteps";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -10,13 +12,6 @@ import { Button } from "@/components/ui/button";
 import { InvoiceConfirmationPanel } from "@/components/InvoiceConfirmationPanel";
 import { confirmationFor, type InvoiceSource } from "@/lib/invoiceStatus";
 import { useInvoiceConfirmations } from "@/lib/useInvoiceConfirmations";
-
-const STATUS = {
-  falta: { label: "falta", cls: "bg-destructive text-destructive-foreground" },
-  abaixo: { label: "abaixo do colchão", cls: "bg-accent text-accent-foreground" },
-  ok: { label: "coberto", cls: "bg-primary text-primary-foreground" },
-  excesso: { label: "estoque alto", cls: "bg-secondary text-secondary-foreground" },
-};
 
 export function useOwnCoverageRows(period: Period, groups: ProductGroup[]) {
   const confirmations = useInvoiceConfirmations();
@@ -106,8 +101,22 @@ export function OwnCoverage({
   });
   const pendingQty = sources.filter((s) => !confirmationFor(confirmations, "own", s.sourceId, s.companyId)).reduce((sum, s) => sum + s.qty, 0);
 
+  const decisionCompanies = [...new Set([...coverage.rows, ...coverage.confirmedRows].map((r) => r.companyId))].map((id) => ({
+    id, name: companyName(id),
+    need: coverage.rows.filter((r) => r.companyId === id).reduce((sum, r) => sum + Math.max(0, Math.ceil(r.target - r.after)), 0),
+    shortage: coverage.confirmedRows.filter((r) => r.companyId === id).reduce((sum, r) => sum + Math.max(0, -r.after), 0),
+    pending: sources.filter((s) => s.companyId === id && !confirmationFor(confirmations, "own", s.sourceId, id)).reduce((sum, s) => sum + s.qty, 0),
+  }));
   return (
     <div className="space-y-4">
+      <section>
+        <h2 className="text-lg font-bold">O que fazer agora · {period.label}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Recomendação com vendas e reserva de 40%, descontando as remessas já preparadas.</p>
+        <CoverageNextSteps companies={decisionCompanies} />
+        <p className="mt-2 text-xs text-muted-foreground">O programa não consulta a SEFAZ nem confirma emissão sozinho.</p>
+      </section>
+      {pendingQty > 0 && <InvoiceConfirmationPanel sources={sources} records={confirmations} />}
+      <CoverageDetails>
       <section className="border-b border-border pb-4">
         <h2 className="text-lg font-bold">Industrialização · notas e preparação separadas</h2>
         <p className="mt-1 text-sm text-muted-foreground">Mês {period.label}: {period.closed_at ? "fechado" : "aberto"}. Fechar o mês trava a edição; não confirma emissão. A nota pode ser confirmada mesmo depois do fechamento.</p>
@@ -171,7 +180,8 @@ export function OwnCoverage({
         É um controle de quantidades, não inventário físico nem validação da SEFAZ. Conta a partir de{" "}
         {String(OWN_COVERAGE_START).slice(4)}/{String(OWN_COVERAGE_START).slice(0, 4)}.
       </p>
-      <InvoiceConfirmationPanel sources={sources} records={confirmations} />
+      </CoverageDetails>
+      {pendingQty === 0 && <CoverageDetails label="Ver notas já conferidas"><InvoiceConfirmationPanel sources={sources} records={confirmations} /></CoverageDetails>}
     </div>
   );
 }

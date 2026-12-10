@@ -47,6 +47,8 @@ export const Route = createFileRoute("/_authenticated/periodo/$id")({
       },
       { property: "og:title", content: "Mês — Vendas e Remessa" },
       { property: "og:description", content: "Totais por grupo e remessas por facção." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: () => (

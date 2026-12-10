@@ -19,6 +19,8 @@ export const Route = createFileRoute("/_authenticated/estoque")({
         property: "og:description",
         content: "Entradas por nota, saídas das remessas e saldo de tecido por empresa.",
       },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: () => (

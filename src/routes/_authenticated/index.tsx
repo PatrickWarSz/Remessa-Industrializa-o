@@ -36,6 +36,8 @@ export const Route = createFileRoute("/_authenticated/")({
       },
       { property: "og:title", content: "Meses — Central de Remessa" },
       { property: "og:description", content: "Histórico mensal de vendas e remessas." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Home,

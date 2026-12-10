@@ -1,3 +1,4 @@
+import { CoverageDetails } from "@/components/CoverageDetails";
 import { ResaleCoverage } from "@/components/ResaleCoverage";
 import { allocateCoverage, decisionFor } from "@/lib/resaleDecision";
 import { confirmationFor, type InvoiceConfirmation, type InvoiceSource } from "@/lib/invoiceStatus";
@@ -242,10 +243,10 @@ function Revenda() {
         <strong>Conferência incompleta</strong> · {int(unknownSales)} peças vendidas sem modelo confirmado e {unknownPending} itens do balcão sem modelo válido.
         <p className="mt-1">Confirme os códigos e os itens antes de fechar. A cobertura abaixo não inclui vendas sem identificação.</p>
       </div>}
-      <Tabs defaultValue="notas">
-        <TabsList>
+      <Tabs defaultValue="rateio">
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1">
           <TabsTrigger value="notas">Notas de balcão ({pendingNotes.length})</TabsTrigger>
-          <TabsTrigger value="rateio">Rateio do ciclo</TabsTrigger>
+          <TabsTrigger value="rateio">Pedido recomendado</TabsTrigger>
           <TabsTrigger value="cobertura">Cobertura fiscal</TabsTrigger>
           <TabsTrigger value="codigos">
             Códigos a confirmar{unmapped.length ? ` (${unmapped.length})` : ""}
@@ -764,7 +765,7 @@ function Rateio({
       JSON.stringify([...deficit].map(([k, v]) => [k, [...v]])) +
       JSON.stringify([...stock].map(([k, v]) => [k, [...v]])) +
       JSON.stringify([...cushion].map(([k, v]) => [k, [...v]]));
-    if (!rows.length || !reference.size || autoFilled.current === sig) return;
+    if (!rows.length || autoFilled.current === sig) return;
     autoFilled.current = sig;
     setMode("need");
     setAlloc(buildSuggestion());
@@ -935,17 +936,25 @@ function Rateio({
   return (
     <div className="space-y-6">
       <section className="border-b border-border pb-5">
-        <h2 className="text-lg font-bold">Decisão deste ciclo</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {[["Disponível no balcão", pending], ["Necessidade + reserva", totalNeed], ["Na mensagem atual", proposed], ["Saldo pendente após ciclo", Math.max(0, pending - proposed)]].map(([label, q]) => <div key={String(label)} className="border-l-2 border-border pl-3"><p className="text-xs text-muted-foreground">{label}</p><p className="num mt-1 text-xl font-bold">{int(Number(q))} peças</p></div>)}
+        <p className="text-sm font-semibold text-primary">{mode === "need" ? "Recomendação automática" : "Pedido ajustado"}</p>
+        <h2 className="mt-2 text-2xl font-bold">{proposed > 0 ? `Pedir nota de ${int(proposed)} peças` : "Nenhum pedido adicional calculado"}</h2>
+        <p className="mt-2 text-sm text-muted-foreground">{mode === "need" ? "Somente o necessário para cobrir as vendas e completar a reserva de 40%." : "Você alterou a recomendação; confira as quantidades antes de enviar."}</p>
+        <div className="mt-3 divide-y divide-border">
+          {companies.map((c) => ({ name: c.name, qty: rows.reduce((sum, r) => sum + val(key(r.modelId, r.size, c.id)), 0) })).filter((c) => c.qty > 0).map((c) => <p key={c.name} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><strong>{c.name}</strong><span className="num">{int(c.qty)} peças</span></p>)}
         </div>
-        <p className="mt-4 text-sm">{mode === "full" ? "Nota cheia: inclui excedente além da necessidade e da reserva." : mode === "manual" ? "Distribuição manual: confira o saldo previsto por item." : "Só o necessário: cobre primeiro faltas nas vendas e depois completa a reserva de 40%."}</p>
-        <p className="mt-2 text-xs text-muted-foreground">Esta é uma sugestão de rateio, não uma comprovação de nota fiscal nem cálculo de imposto. Compra já recebida exige documentação adequada; saldo pendente não autoriza adiar obrigação fiscal.</p>
-        {awaitingInvoiceQty > 0 && <p className="mt-3 border-l-2 border-accent bg-secondary/40 p-3 text-sm"><strong>{int(awaitingInvoiceQty)} peças aguardam confirmação de emissão.</strong> Elas não entram como estoque confirmado, mas ficam descontadas desta sugestão para você não pedir a mesma nota duas vezes.</p>}
-        {remainingShortage > 0 && <p role="alert" className="mt-3 text-sm font-semibold text-destructive">Atenção: {int(remainingShortage)} peças de vendas continuarão sem cobertura registrada após esta distribuição, inclusive itens ausentes do balcão.</p>}
+        {awaitingInvoiceQty > 0 && <p className="mt-3 text-sm"><strong>Conferir emissão de {int(awaitingInvoiceQty)} peças já pedidas.</strong> Não estão sendo pedidas novamente. Confira em Cobertura fiscal.</p>}
+        {remainingShortage > 0 && <p role="alert" className="mt-3 text-sm font-semibold text-destructive">O balcão não cobre tudo: ainda faltam {int(remainingShortage)} peças para as vendas. Providencie os itens faltantes.</p>}
         {invalid && <p role="alert" className="mt-3 text-sm text-destructive">Use quantidades inteiras, não negativas e dentro do disponível no balcão.</p>}
+        <Button className="mt-4 max-w-full whitespace-normal" onClick={() => setConfirmOpen(true)} disabled={close.isPending || blocked || invalid || proposed === 0}>{close.isPending ? "Registrando pedido…" : "Registrar pedido e gerar mensagem"}</Button>
+        <p className="mt-3 text-xs text-muted-foreground">Registrar o pedido não confirma a nota emitida. Compra recebida exige documentação adequada; saldo no balcão não autoriza adiar obrigação fiscal.</p>
       </section>
-      <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+      <CoverageDetails label="Conferir ou ajustar o pedido">
+      <section className="border-b border-border pb-5">
+        <div className="grid gap-4 sm:grid-cols-2">
+          {[["Disponível no balcão", pending], ["Necessidade + reserva", totalNeed], ["Na mensagem atual", proposed], ["Saldo pendente após ciclo", Math.max(0, pending - proposed)]].map(([label, q]) => <div key={String(label)}><p className="text-xs text-muted-foreground">{label}</p><p className="num mt-1 font-bold">{int(Number(q))} peças</p></div>)}
+        </div>
+      </section>
+      <section>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold">Distribuição das peças pegas no balcão</h2>
@@ -960,7 +969,7 @@ function Rateio({
               <Wand2 className="size-4" /> Só o necessário + reserva
             </Button>
             <Button variant="outline" onClick={() => suggest("full")}>
-              Nota cheia (tudo para estoque)
+              Fornecedor exige nota cheia
             </Button>
           </div>
         </div>
@@ -1048,15 +1057,16 @@ function Rateio({
         </div>
       </section>
 
+      </CoverageDetails>
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Conferir fechamento do ciclo</AlertDialogTitle><AlertDialogDescription>
+        <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Registrar este pedido?</AlertDialogTitle><AlertDialogDescription>
           A mensagem terá {int(proposed)} peças. O saldo pendente será de {int(Math.max(0, pending - proposed))} peças.
           {remainingShortage > 0 ? ` Ainda faltarão ${int(remainingShortage)} peças para cobrir vendas registradas.` : " A distribuição cobre as vendas identificadas no sistema."}
           {excess.length > 0 ? ` Excedente além da reserva: ${int(excess.reduce((a, e) => a + e.qty, 0))} peças.` : ""}
           Fechar registra o rateio; confirme a emissão e os dados da nota com o fornecedor. Não é validação fiscal.
-        </AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Voltar e revisar</AlertDialogCancel><AlertDialogAction onClick={() => close.mutate()}>Confirmar rateio</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+        </AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Voltar e revisar</AlertDialogCancel><AlertDialogAction onClick={() => close.mutate()}>Registrar pedido</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
       </AlertDialog>
-      {preview ? <MessageBlock title="Prévia da mensagem · distribuição proposta" text={preview} /> : <p className="text-sm text-muted-foreground">Nenhuma peça na mensagem. Se as vendas e a reserva estiverem cobertas, não há necessidade calculada neste ciclo.</p>}
+      {preview ? <MessageBlock title="Mensagem para o fornecedor" text={preview} /> : <p className="text-sm text-muted-foreground">Nenhuma peça na mensagem. Se as vendas e a reserva estiverem cobertas, não há necessidade calculada neste ciclo.</p>}
     </div>
   );
 }

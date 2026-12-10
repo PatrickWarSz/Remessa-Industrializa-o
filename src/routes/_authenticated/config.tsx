@@ -27,6 +27,8 @@ export const Route = createFileRoute("/_authenticated/config")({
       },
       { property: "og:title", content: "Cadastros — Central de Remessa" },
       { property: "og:description", content: "Rendimentos, preços por peça e limites dos MEIs." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: () => (

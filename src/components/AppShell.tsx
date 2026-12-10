@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Factory, LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -29,34 +30,35 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen">
       <header className="border-b border-border bg-primary text-primary-foreground">
-        <div className="mx-auto flex max-w-[1400px] items-center gap-6 px-5 py-3">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3">
           <Link to="/" className="flex items-center gap-2 font-extrabold tracking-tight">
             <Factory className="size-5 text-accent" />
             <span>REMESSA</span>
             <span className="text-accent">/</span>
             <span className="font-normal opacity-80">industrialização</span>
           </Link>
-          <nav className="flex items-center gap-1 text-sm">
+          <nav className="order-last flex w-full flex-wrap items-center gap-1 text-sm lg:order-none lg:w-auto">
             {links.map((l) => (
               <Link
                 key={l.to}
                 to={l.to}
                 className={cn(
-                  "rounded px-3 py-1.5 transition-colors hover:bg-white/10",
-                  path === l.to && "bg-white/15 font-semibold",
+                  "rounded px-3 py-1.5 transition-colors hover:bg-primary-foreground/10",
+                  path === l.to && "bg-primary-foreground/15 font-semibold",
                 )}
               >
                 {l.label}
               </Link>
             ))}
           </nav>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={lock}
-            className="ml-auto flex items-center gap-2 rounded px-3 py-1.5 text-sm transition-colors hover:bg-white/10"
+            className="ml-auto text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
           >
             <LogOut className="size-4" /> Bloquear
-          </button>
+          </Button>
         </div>
 
       </header>
