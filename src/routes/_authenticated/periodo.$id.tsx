@@ -36,6 +36,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { ClosePeriodDialog } from "@/components/ClosePeriodDialog";
+import { periodStatus, waitingForPeriod } from "@/lib/periodStatus";
 
 export const Route = createFileRoute("/_authenticated/periodo/$id")({
   head: () => ({
@@ -61,6 +63,15 @@ export const Route = createFileRoute("/_authenticated/periodo/$id")({
 function PeriodPage() {
   const { id } = Route.useParams();
   const qc = useQueryClient();
+
+  const { data: periods = [] } = useQuery({
+    queryKey: ["periods"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("periods").select("*");
+      if (error) throw error;
+      return data as Period[];
+    },
+  });
 
   const { data: period } = useQuery({
     queryKey: ["period", id],
@@ -108,13 +119,17 @@ function PeriodPage() {
       const { error } = await supabase.from("periods").update(patch).eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["period", id] }),
+    onSuccess: async () => {
+      await Promise.all([qc.invalidateQueries({ queryKey: ["period", id] }), qc.invalidateQueries({ queryKey: ["periods"] }), qc.invalidateQueries({ queryKey: ["own_coverage"] })]);
+    },
+    onError: (e) => toast.error(friendlyError(e)),
   });
 
   if (!period) return <p className="text-sm text-muted-foreground">Carregando…</p>;
 
   const reference = period.reference_label || defaultReference(period.label);
   const closed = !!period.closed_at;
+  const waiting = waitingForPeriod(period, periods);
 
   return (
     <div className="space-y-6">
@@ -122,6 +137,7 @@ function PeriodPage() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Mês ativo</p>
           <h1 className="num text-3xl font-extrabold">{period.label}</h1>
+          <Badge variant="secondary" className="mt-2">{periodStatus(period, periods)}</Badge>
           <p className="num mt-1 text-sm text-muted-foreground">
             fechamento com as planilhas de <strong className="text-foreground">{reference}</strong>
           </p>
@@ -153,13 +169,13 @@ function PeriodPage() {
             {closed ? (
               <>
                 <Badge variant="secondary" className="num">
-                  <Lock className="mr-1 size-3" /> Fechado em {new Date(period.closed_at!).toLocaleDateString("pt-BR")}
+                  <Lock className="mr-1 size-3" /> Fechado em {period.closed_at ? new Date(period.closed_at).toLocaleDateString("pt-BR") : ""}
                 </Badge>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost" size="sm"
                   className="text-xs text-muted-foreground underline hover:text-foreground"
                   onClick={() => {
-                    if (confirm(`Reabrir o mês ${period.label}? As edições voltam a ficar liberadas.`))
+                    if (confirm(`Reabrir o mês ${period.label}? As vendas podem ser editadas; remessas com notas confirmadas continuam protegidas até desfazer a confirmação na cobertura.`))
                       savePeriod.mutate(
                         { closed_at: null, reopened_at: new Date().toISOString() } as Partial<Period>,
                         { onSuccess: () => toast.success("Mês reaberto") },
@@ -167,22 +183,11 @@ function PeriodPage() {
                   }}
                 >
                   reabrir mês
-                </button>
+                </Button>
               </>
             ) : (
               <>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    const warn = sales.length === 0 ? "\n\nAtenção: nenhuma venda importada neste mês." : "";
-                    if (confirm(`Fechar o mês ${period.label}? Vendas, remessas e valores ficam travados.${warn}`))
-                      savePeriod.mutate({ closed_at: new Date().toISOString() } as Partial<Period>, {
-                        onSuccess: () => toast.success("Mês fechado"),
-                      });
-                  }}
-                >
-                  <Lock className="size-4" /> Fechar mês
-                </Button>
+                <ClosePeriodDialog period={period} />
                 {period.reopened_at && (
                   <span className="num text-xs text-muted-foreground">
                     reaberto em {new Date(period.reopened_at).toLocaleDateString("pt-BR")}
@@ -196,9 +201,10 @@ function PeriodPage() {
 
       {closed && (
         <p className="rounded-md border border-border bg-secondary px-3 py-2 text-sm text-muted-foreground">
-          Mês fechado: tudo está só para consulta. Para alterar, use “reabrir mês”.
+          Mês concluído: vendas e remessas estão protegidas. Para corrigir vendas, reabra o mês; para alterar remessas, desfaça também a confirmação das notas na cobertura.
         </p>
       )}
+      {waiting && <p className="border-l-2 border-accent bg-secondary px-3 py-2 text-sm">Aguardando a conclusão de <strong>{waiting.label}</strong>. Você pode importar e corrigir as vendas de {reference}; feche este mês quando as notas e a entrada estiverem concluídas.</p>}
 
       <Tabs defaultValue="vendas">
         <TabsList>

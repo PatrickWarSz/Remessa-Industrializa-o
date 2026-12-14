@@ -1,4 +1,7 @@
 # Clareza das coberturas
+- [x] Liberar confirmações históricas indevidas de novembro e dezembro sem apagar dados.
+- [x] Exigir declaração de emissão e entrada ao fechar; mostrar mês seguinte aguardando.
+- [x] Testar fechamento persistido, status e exclusão com conta temporária.
 - [x] Simplificar as duas coberturas com uma recomendação por empresa e detalhes recolhidos.
 - [x] Abrir a revenda no pedido recomendado automaticamente, mantendo ajustes opcionais e confirmação de emissão.
 - [x] Verificar a experiência simplificada e os testes das regras fiscais.

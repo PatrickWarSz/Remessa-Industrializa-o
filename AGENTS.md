@@ -12,3 +12,5 @@
 - Resale decision summaries use shared pure functions and sum shortages per company/model/size, never net across items; this prevents surplus hiding uncovered sales.
 - Resale closing records an allocation, not proof of invoice issuance; label projections separately from recorded balances to avoid false fiscal assurance.
 - Coverage screens use the shared pure coverageAction priority (confirm, prepare, review, covered) and lead with per-company next steps calculated from planned quantities; confirmed shortages remain explicit and detailed calculations stay collapsed to reduce decision overload without auto-confirming invoices.
+- Monthly closing uses one authenticated database transaction to record explicit invoice attestations and close the period; unknown issue dates remain NULL to avoid invented fiscal evidence.
+- Period waiting status is derived chronologically from earlier open periods, not stored; imports remain enabled so next-month sales can be prepared without concluding the previous month.

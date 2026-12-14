@@ -292,7 +292,7 @@ export type Database = {
           confirmed_at: string
           confirmed_by: string
           id: string
-          issued_on: string
+          issued_on: string | null
           reference: string
           scope: string
           source_id: string
@@ -304,7 +304,7 @@ export type Database = {
           confirmed_at?: string
           confirmed_by?: string
           id?: string
-          issued_on: string
+          issued_on?: string | null
           reference: string
           scope: string
           source_id: string
@@ -315,7 +315,7 @@ export type Database = {
           confirmed_at?: string
           confirmed_by?: string
           id?: string
-          issued_on?: string
+          issued_on?: string | null
           reference?: string
           scope?: string
           source_id?: string
@@ -813,6 +813,10 @@ export type Database = {
       }
     }
     Functions: {
+      close_period_with_invoices: {
+        Args: { p_attested: boolean; p_period_id: string }
+        Returns: undefined
+      }
       is_internal_app: { Args: Record<PropertyKey, never>; Returns: boolean }
     }
     Enums: {

@@ -57,6 +57,20 @@
       "when": 1796666739654,
       "tag": "0007_acknowledge_historical_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797269337925,
+      "tag": "0008_explicit_month_invoice_closing",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797269505201,
+      "tag": "0009_fix_month_closing_record_alias",
+      "breakpoints": true
     }
   ]
 }

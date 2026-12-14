@@ -14,6 +14,8 @@ import {
 } from "@/lib/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { periodStatus, waitingForPeriod } from "@/lib/periodStatus";
+import { friendlyError } from "@/lib/dbError";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -95,8 +97,9 @@ function Periods() {
     },
     onSuccess: () => {
       toast.success("Mês excluído");
-      qc.invalidateQueries({ queryKey: ["periods"] });
+      qc.invalidateQueries();
     },
+    onError: (e) => toast.error(friendlyError(e, "Não foi possível excluir o mês")),
   });
 
   return (
@@ -161,18 +164,20 @@ function Periods() {
                   <span className="num block text-lg font-bold">
                     {p.label}{" "}
                     <span className="ml-1 align-middle text-xs font-normal text-muted-foreground">
-                      {p.closed_at ? "· fechado" : "· em aberto"}
+                      · {periodStatus(p, periods)}
                     </span>
                   </span>
                   <span className="num block text-xs text-muted-foreground">
                     ref. {p.reference_label || defaultReference(p.label)} · tecido{" "}
                     {p.fabric_price_per_kg.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/kg
                   </span>
+                  {waitingForPeriod(p, periods) && <span className="block text-xs text-muted-foreground">Aguarda {waitingForPeriod(p, periods)?.label}; vendas podem ser lançadas.</span>}
+                  {p.closed_at && <span className="block text-xs text-muted-foreground">Concluído · histórico de notas</span>}
                 </span>
               </Link>
               <AlertDialog>
                 <AlertDialogTrigger asChild>
-                  <Button variant="ghost" size="icon" className="opacity-0 group-hover:opacity-100">
+                  <Button variant="ghost" size="icon" aria-label={`Excluir mês ${p.label}`} disabled={!!p.closed_at || remove.isPending}>
                     <Trash2 className="size-4 text-destructive" />
                   </Button>
                 </AlertDialogTrigger>

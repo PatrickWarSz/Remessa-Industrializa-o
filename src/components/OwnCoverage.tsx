@@ -119,7 +119,7 @@ export function OwnCoverage({
       <CoverageDetails>
       <section className="border-b border-border pb-4">
         <h2 className="text-lg font-bold">Industrialização · notas e preparação separadas</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Mês {period.label}: {period.closed_at ? "fechado" : "aberto"}. Fechar o mês trava a edição; não confirma emissão. A nota pode ser confirmada mesmo depois do fechamento.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Mês {period.label}: {period.closed_at ? "fechado" : "aberto"}. No fechamento, você declara que as notas de remessa e industrialização foram emitidas e a entrada concluída. Antes disso, as remessas sem confirmação são apenas previsão.</p>
         <div className="mt-4 flex flex-wrap gap-2"><Button variant={view === "confirmed" ? "secondary" : "outline"} onClick={() => setView("confirmed")}>Notas confirmadas</Button><Button variant={view === "planned" ? "secondary" : "outline"} onClick={() => setView("planned")}>Previsão com remessas preparadas</Button></div>
         <p className="mt-3 text-sm text-muted-foreground">{view === "confirmed" ? "Entram apenas remessas com emissão confirmada, incluindo o histórico que você declarou emitido." : "Inclui também remessas ainda sem nota confirmada. É previsão, não estoque fiscal confirmado."} {int(pendingQty)} peças em remessas aguardam confirmação.</p>
       </section>
