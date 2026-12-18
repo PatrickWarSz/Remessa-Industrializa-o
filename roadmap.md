@@ -10,3 +10,7 @@
 - [x] Reconhecer o histórico existente como emissão declarada pelo usuário, sem inventar números ou datas das notas.
 - [x] Impedir alteração de quantidades confirmadas e evitar pedidos duplicados enquanto há emissão pendente.
 - [x] Verificar cálculos, confirmação persistida e telas com os dados existentes.
+# Pedido da revenda sem reserva obrigatória
+- [x] Recomendar só a falta real, sem completar reserva, mantendo nota cheia opcional.
+- [x] Alinhar cobertura e mensagens à reserva apenas informativa.
+- [x] Testar exemplo de 1.000 vendidas e reserva de 3.000, limite do balcão e pedidos já preparados.

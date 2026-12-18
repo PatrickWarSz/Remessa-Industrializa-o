@@ -47,7 +47,7 @@ export function ResaleCoverage({
     return (company === "all" || company === r.companyId) &&
       `${r.modelName} ${r.size}`.toLocaleLowerCase("pt-BR").includes(search.toLocaleLowerCase("pt-BR")) &&
       (filter === "all" || (filter === "shortage" && d.shortage > 0) ||
-        (filter === "reserve" && d.shortage === 0 && d.reserveGap > 0) || (filter === "covered" && d.need === 0));
+        (filter === "reserve" && d.shortage === 0 && d.reserveGap > 0) || (filter === "covered" && d.shortage === 0));
   });
 
   const decisionCompanies = [...new Map([...confirmedRows, ...projectedRows].map((r) => [r.companyId, r.companyName])).entries()].map(([id, name]) => ({
@@ -59,8 +59,8 @@ export function ResaleCoverage({
   return <div className="space-y-6">
     <section>
       <h2 className="text-lg font-bold">O que fazer agora</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Recomendação com vendas e reserva de 40%, descontando os pedidos já preparados.</p>
-      <CoverageNextSteps companies={decisionCompanies} />
+      <p className="mt-1 text-sm text-muted-foreground">Recomendação só para a falta nas vendas, descontando os pedidos já preparados. A reserva é apenas referência e não aumenta o pedido.</p>
+      <CoverageNextSteps companies={decisionCompanies} includeReserve={false} />
       <p className="mt-2 text-xs text-muted-foreground">O programa não consulta a SEFAZ nem confirma emissão sozinho.</p>
     </section>
     {awaitingInvoiceQty > 0 && <InvoiceConfirmationPanel sources={sources} records={records} />}
@@ -77,8 +77,8 @@ export function ResaleCoverage({
         {[
           { label: "Falta para vendas", qty: totals.shortage, Icon: AlertTriangle },
           { label: "Saldo positivo nos itens", qty: totals.stock, Icon: Package },
-          { label: "Completar reserva", qty: totals.reserveGap, Icon: Shield },
-          { label: "Necessidade total", qty: totals.need, Icon: CheckCircle2 },
+          { label: "Reserva não atingida (referência)", qty: totals.reserveGap, Icon: Shield },
+          { label: "Falta nas vendas (pedido)", qty: totals.need, Icon: CheckCircle2 },
         ].map(({ label, qty, Icon }) => <div key={label} className="border-l-2 border-border pl-4">
           <p className="flex items-center gap-2 text-sm text-muted-foreground"><Icon className="size-4" />{label}</p>
           <p className={`num mt-2 text-2xl font-bold ${label === "Falta para vendas" && qty > 0 ? "text-destructive" : "text-foreground"}`}>{int(qty)} <span className="text-xs font-normal">peças</span></p>
@@ -99,7 +99,7 @@ export function ResaleCoverage({
           return <div key={id} className="rounded border border-border p-4">
             <h4 className="font-bold">{name}</h4>
             <p className={`num mt-2 text-sm ${total.shortage ? "text-destructive" : "text-foreground"}`}>Falta nas vendas: {int(total.shortage)}</p>
-            <p className="num mt-1 text-xs text-muted-foreground">Saldo positivo: {int(total.stock)} · reserva a completar: {int(total.reserveGap)}</p>
+            <p className="num mt-1 text-xs text-muted-foreground">Saldo positivo: {int(total.stock)} · reserva não atingida (referência): {int(total.reserveGap)}</p>
             <p className="num mt-2 text-sm font-semibold">Necessidade: {int(total.need)} peças</p>
           </div>;
         })}
@@ -109,13 +109,13 @@ export function ResaleCoverage({
       <div className="mb-4 flex flex-wrap gap-3">
         <Input aria-label="Buscar modelo ou tamanho" placeholder="Buscar modelo ou tamanho" value={search} onChange={(e) => setSearch(e.target.value)} className="w-full sm:w-64" />
         <Select value={company} onValueChange={setCompany}><SelectTrigger aria-label="Filtrar empresa" className="w-full sm:w-52"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todas as empresas</SelectItem>{companies.map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}</SelectContent></Select>
-        <Select value={filter} onValueChange={setFilter}><SelectTrigger aria-label="Filtrar situação" className="w-full sm:w-52"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todas as situações</SelectItem><SelectItem value="shortage">Falta para vendas</SelectItem><SelectItem value="reserve">Só completar reserva</SelectItem><SelectItem value="covered">Reserva atendida</SelectItem></SelectContent></Select>
+        <Select value={filter} onValueChange={setFilter}><SelectTrigger aria-label="Filtrar situação" className="w-full sm:w-52"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todas as situações</SelectItem><SelectItem value="shortage">Falta para vendas</SelectItem><SelectItem value="reserve">Reserva abaixo da referência</SelectItem><SelectItem value="covered">Vendas cobertas</SelectItem></SelectContent></Select>
       </div>
-      <p className="mb-2 text-xs text-muted-foreground">{visible.length} de {rows.length} linhas · Saldo = {confirmed ? "nota confirmada" : "rateio previsto"} − vendido · Necessidade = falta nas vendas + reserva a completar.</p>
-      <Table><TableHeader><TableRow><TableHead>Modelo / tamanho</TableHead><TableHead>Empresa</TableHead><TableHead className="text-right">Vendeu</TableHead><TableHead className="text-right">{confirmed ? "Nota confirmada" : "Rateio previsto"}</TableHead><TableHead className="text-right">Saldo</TableHead><TableHead className="text-right">Reserva alvo</TableHead><TableHead className="text-right">Necessidade</TableHead><TableHead>Situação</TableHead></TableRow></TableHeader>
+      <p className="mb-2 text-xs text-muted-foreground">{visible.length} de {rows.length} linhas · Saldo = {confirmed ? "nota confirmada" : "rateio previsto"} − vendido · Necessidade = apenas falta nas vendas. Reserva não acrescenta peças ao pedido.</p>
+      <Table><TableHeader><TableRow><TableHead>Modelo / tamanho</TableHead><TableHead>Empresa</TableHead><TableHead className="text-right">Vendeu</TableHead><TableHead className="text-right">{confirmed ? "Nota confirmada" : "Rateio previsto"}</TableHead><TableHead className="text-right">Saldo</TableHead><TableHead className="text-right">Reserva (referência)</TableHead><TableHead className="text-right">Necessidade</TableHead><TableHead>Situação</TableHead></TableRow></TableHeader>
         <TableBody>{visible.map((r) => {
           const d = decisionFor(r.sold, r.entered, reserveFor(r));
-          return <TableRow key={`${r.modelId}|${r.size}|${r.companyId}`}><TableCell className="font-medium">{r.modelName} · {r.size || "Único"}</TableCell><TableCell>{r.companyName}</TableCell><TableCell className="num text-right">{int(r.sold)}</TableCell><TableCell className="num text-right">{int(r.entered)}</TableCell><TableCell className={`num text-right ${d.shortage ? "text-destructive" : ""}`}>{int(d.balance)}</TableCell><TableCell className="num text-right">{int(d.reserve)}</TableCell><TableCell className="num text-right font-bold">{int(d.need)}</TableCell><TableCell className={d.shortage ? "text-destructive" : "text-muted-foreground"}>{d.shortage ? `Falta ${int(d.shortage)} + reserva ${int(d.reserveGap)}` : d.reserveGap ? "Vendas cobertas · repor reserva" : "Reserva atendida"}</TableCell></TableRow>;
+          return <TableRow key={`${r.modelId}|${r.size}|${r.companyId}`}><TableCell className="font-medium">{r.modelName} · {r.size || "Único"}</TableCell><TableCell>{r.companyName}</TableCell><TableCell className="num text-right">{int(r.sold)}</TableCell><TableCell className="num text-right">{int(r.entered)}</TableCell><TableCell className={`num text-right ${d.shortage ? "text-destructive" : ""}`}>{int(d.balance)}</TableCell><TableCell className="num text-right">{int(d.reserve)}</TableCell><TableCell className="num text-right font-bold">{int(d.need)}</TableCell><TableCell className={d.shortage ? "text-destructive" : "text-muted-foreground"}>{d.shortage ? `Falta ${int(d.shortage)} nas vendas` : d.reserveGap ? "Vendas cobertas · reserva informativa" : "Vendas cobertas"}</TableCell></TableRow>;
         })}{!visible.length && <TableRow><TableCell colSpan={8} className="py-8 text-center text-muted-foreground">Nenhum item nesta seleção.</TableCell></TableRow>}</TableBody>
       </Table>
     </section>

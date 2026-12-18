@@ -6,7 +6,8 @@ export function decisionFor(sold: number, entered: number, reserve: number, prop
   const shortage = Math.max(0, -balance);
   const stock = Math.max(0, balance);
   const reserveGap = Math.max(0, reserve - stock);
-  const need = shortage + reserveGap;
+  // Reserva é referência de estoque, nunca obrigação de faturar mais peças.
+  const need = shortage;
   return {
     balance, shortage, stock, reserve, reserveGap, need,
     projected: balance + proposed,
@@ -23,11 +24,7 @@ export function summarizeCoverage(rows: CoverageRow[], reserveFor: (row: Coverag
   }, { stock: 0, shortage: 0, reserveGap: 0, need: 0 });
 }
 
-/** Falta real tem prioridade sobre formação de reserva em qualquer empresa. */
-export function allocateCoverage(qty: number, shortages: Map<string, number>, targets: Map<string, number>) {
-  const out = allocateNeed(qty, shortages);
-  const remaining = qty - [...out.values()].reduce((sum, q) => sum + q, 0);
-  const rest = new Map([...targets].map(([cid, q]) => [cid, Math.max(0, q - (out.get(cid) ?? 0))]));
-  for (const [cid, q] of allocateNeed(remaining, rest)) out.set(cid, (out.get(cid) ?? 0) + q);
-  return out;
+/** Pede somente a falta real, limitada às peças disponíveis no balcão. */
+export function allocateCoverage(qty: number, shortages: Map<string, number>) {
+  return allocateNeed(qty, shortages);
 }

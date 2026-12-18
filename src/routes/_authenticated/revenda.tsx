@@ -702,42 +702,21 @@ function Rateio({
   /** Saldo em aberto (vendido − já entrado em nota no mês) por modelo+tamanho. */
   const openBalance = (modelId: string, size: string) => deficit.get(refKey(modelId, size));
 
-  /**
-   * Cobre primeiro quem ainda está com nota atrasada (vendeu mais do que entrou)
-   * e só depois distribui o que sobrar pela proporção histórica.
-   */
-  /**
-   * Quanto cada empresa realmente precisa de nota: o que vendeu sem nota (falta)
-   * + o que faltar para manter o estoque mínimo. Quem já tem estoque acima do
-   * mínimo não recebe nada.
-   */
-  const targetFor = (modelId: string, size: string) => {
-    const need = openBalance(modelId, size);
-    const st = stock.get(refKey(modelId, size));
-    const per = reference.get(refKey(modelId, size)) ?? modelReference.get(modelId);
-    const out = new Map<string, number>();
-    for (const c of companies) {
-      const falta = need?.get(c.id) ?? 0;
-      const active = falta > 0 || (per?.get(c.id) ?? 0) > 0 || (st?.get(c.id) ?? 0) > 0;
-      if (!active) continue;
-      const t = falta + Math.max(0, (cushion.get(refKey(modelId, size))?.get(c.id) ?? 0) - (st?.get(c.id) ?? 0));
-      if (t > 0) out.set(c.id, t);
-    }
-    return out;
-  };
+  /** Necessidade fiscal: só a falta nas vendas, sem acrescentar reserva. */
+  const targetFor = (modelId: string, size: string) => openBalance(modelId, size) ?? new Map<string, number>();
 
   const buildSuggestion = (mode: "need" | "full" = "need") => {
     const next: Record<string, string> = {};
     for (const r of rows) {
       if (mode === "need") {
-        for (const [cid, q] of allocateCoverage(r.qty, openBalance(r.modelId, r.size) ?? new Map(), targetFor(r.modelId, r.size)))
+        for (const [cid, q] of allocateCoverage(r.qty, targetFor(r.modelId, r.size)))
           next[key(r.modelId, r.size, cid)] = String(q);
         continue;
       }
       // Peso da sobra: vendas do tamanho; senão do modelo; senão quem tem histórico.
       const weights = reference.get(refKey(r.modelId, r.size)) ?? modelReference.get(r.modelId) ?? new Map();
       const target = targetFor(r.modelId, r.size);
-      let res = allocateCoverage(r.qty, openBalance(r.modelId, r.size) ?? new Map(), target);
+      let res = allocateCoverage(r.qty, target);
       const remaining = r.qty - [...res.values()].reduce((a, b) => a + b, 0);
       for (const [cid, q] of allocateNote(remaining, new Map(), weights)) res.set(cid, (res.get(cid) ?? 0) + q);
       if (!res.size && companies[0]) res = new Map([[companies[0].id, r.qty]]);
@@ -751,7 +730,7 @@ function Rateio({
     setAlloc(buildSuggestion(mode));
     toast.success(
       mode === "need"
-        ? "Sugestão preenchida: falta nas vendas primeiro, depois reserva"
+        ? "Sugestão preenchida: somente a falta nas vendas, sem acrescentar reserva"
         : "Nota cheia distribuída — confira o excedente antes de fechar",
     );
   };
@@ -938,7 +917,7 @@ function Rateio({
       <section className="border-b border-border pb-5">
         <p className="text-sm font-semibold text-primary">{mode === "need" ? "Recomendação automática" : "Pedido ajustado"}</p>
         <h2 className="mt-2 text-2xl font-bold">{proposed > 0 ? `Pedir nota de ${int(proposed)} peças` : "Nenhum pedido adicional calculado"}</h2>
-        <p className="mt-2 text-sm text-muted-foreground">{mode === "need" ? "Somente o necessário para cobrir as vendas e completar a reserva de 40%." : "Você alterou a recomendação; confira as quantidades antes de enviar."}</p>
+        <p className="mt-2 text-sm text-muted-foreground">{mode === "need" ? "Somente a falta nas vendas, descontando entradas e pedidos já registrados. A reserva é apenas referência e não aumenta o pedido." : "Você alterou a recomendação; confira as quantidades antes de enviar."}</p>
         <div className="mt-3 divide-y divide-border">
           {companies.map((c) => ({ name: c.name, qty: rows.reduce((sum, r) => sum + val(key(r.modelId, r.size, c.id)), 0) })).filter((c) => c.qty > 0).map((c) => <p key={c.name} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><strong>{c.name}</strong><span className="num">{int(c.qty)} peças</span></p>)}
         </div>
@@ -951,7 +930,7 @@ function Rateio({
       <CoverageDetails label="Conferir ou ajustar o pedido">
       <section className="border-b border-border pb-5">
         <div className="grid gap-4 sm:grid-cols-2">
-          {[["Disponível no balcão", pending], ["Necessidade + reserva", totalNeed], ["Na mensagem atual", proposed], ["Saldo pendente após ciclo", Math.max(0, pending - proposed)]].map(([label, q]) => <div key={String(label)}><p className="text-xs text-muted-foreground">{label}</p><p className="num mt-1 font-bold">{int(Number(q))} peças</p></div>)}
+          {[["Disponível no balcão", pending], ["Falta nas vendas", totalNeed], ["Na mensagem atual", proposed], ["Saldo pendente após ciclo", Math.max(0, pending - proposed)]].map(([label, q]) => <div key={String(label)}><p className="text-xs text-muted-foreground">{label}</p><p className="num mt-1 font-bold">{int(Number(q))} peças</p></div>)}
         </div>
       </section>
       <section>
@@ -966,7 +945,7 @@ function Rateio({
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => suggest("need")}>
-              <Wand2 className="size-4" /> Só o necessário + reserva
+              <Wand2 className="size-4" /> Só a falta nas vendas
             </Button>
             <Button variant="outline" onClick={() => suggest("full")}>
               Fornecedor exige nota cheia
@@ -993,7 +972,7 @@ function Rateio({
                   <span className="num text-xs text-muted-foreground">
                     {needTotal
                       ? `precisa de nota: ${int(needTotal)}`
-                      : "já coberto em estoque (colchão de 40% da média de 3 meses)"}
+                      : "vendas já cobertas; reserva não gera pedido"}
                   </span>
                   <Badge
                     className="ml-auto"
@@ -1051,7 +1030,7 @@ function Rateio({
           {excess.length > 0 && (
             <span className="num text-xs text-muted-foreground">
               acima da necessidade:{" "}
-              {excess.map((e) => `${e.name} +${int(e.qty)}`).join(" · ")} (acima do estoque mínimo)
+              {excess.map((e) => `${e.name} +${int(e.qty)}`).join(" · ")} (além da falta nas vendas)
             </span>
           )}
         </div>
@@ -1062,11 +1041,11 @@ function Rateio({
         <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Registrar este pedido?</AlertDialogTitle><AlertDialogDescription>
           A mensagem terá {int(proposed)} peças. O saldo pendente será de {int(Math.max(0, pending - proposed))} peças.
           {remainingShortage > 0 ? ` Ainda faltarão ${int(remainingShortage)} peças para cobrir vendas registradas.` : " A distribuição cobre as vendas identificadas no sistema."}
-          {excess.length > 0 ? ` Excedente além da reserva: ${int(excess.reduce((a, e) => a + e.qty, 0))} peças.` : ""}
+          {excess.length > 0 ? ` Excedente além da falta nas vendas: ${int(excess.reduce((a, e) => a + e.qty, 0))} peças.` : ""}
           Fechar registra o rateio; confirme a emissão e os dados da nota com o fornecedor. Não é validação fiscal.
         </AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Voltar e revisar</AlertDialogCancel><AlertDialogAction onClick={() => close.mutate()}>Registrar pedido</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
       </AlertDialog>
-      {preview ? <MessageBlock title="Mensagem para o fornecedor" text={preview} /> : <p className="text-sm text-muted-foreground">Nenhuma peça na mensagem. Se as vendas e a reserva estiverem cobertas, não há necessidade calculada neste ciclo.</p>}
+      {preview ? <MessageBlock title="Mensagem para o fornecedor" text={preview} /> : <p className="text-sm text-muted-foreground">Nenhuma peça na mensagem. Se as vendas estiverem cobertas, não há pedido adicional neste ciclo, mesmo com reserva abaixo da referência.</p>}
     </div>
   );
 }
