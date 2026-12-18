@@ -8,8 +8,8 @@ describe("próxima ação na cobertura", () => {
   it("mantém a conferência como prioridade mesmo com necessidade adicional", () => {
     expect(coverageAction({ pending: 7, need: 274, shortage: 281 })).toBe("confirm");
   });
-  it("recomenda preparar a falta mais a reserva", () => {
-    expect(coverageAction({ pending: 0, need: 1217, shortage: 531 })).toBe("prepare");
+  it("recomenda preparar só a falta nas vendas", () => {
+    expect(coverageAction({ pending: 0, need: 531, shortage: 531 })).toBe("prepare");
   });
   it("nunca declara coberto quando ainda há falta confirmada", () => {
     expect(coverageAction({ pending: 0, need: 0, shortage: 531 })).toBe("review");

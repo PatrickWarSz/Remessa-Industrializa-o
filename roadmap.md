@@ -14,3 +14,8 @@
 - [x] Recomendar só a falta real, sem completar reserva, mantendo nota cheia opcional.
 - [x] Alinhar cobertura e mensagens à reserva apenas informativa.
 - [x] Testar exemplo de 1.000 vendidas e reserva de 3.000, limite do balcão e pedidos já preparados.
+
+# Industrialização sem reserva obrigatória
+- [ ] Corrigir cálculo e ajuste de remessas para cobrir só vendas e saldo anterior.
+- [ ] Alinhar recomendações e detalhes da cobertura.
+- [ ] Validar testes e a tela com reserva alta e vendas cobertas.

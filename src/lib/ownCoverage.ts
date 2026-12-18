@@ -2,7 +2,8 @@
  * Cobertura fiscal da fabricação própria (industrialização), por empresa × grupo.
  * Vendeu = planilhas importadas; Entrou = peças das remessas de industrialização.
  * Colchão = SAFETY_RATIO × média de vendas dos últimos 3 meses (incluindo o atual).
- * Necessidade = max(0, vendas do mês + colchão − saldo anterior), sempre inteiro para cima.
+ * Necessidade = max(0, vendas do mês − saldo anterior), sempre inteiro para cima.
+ * Colchão é referência informativa, não aumenta a remessa.
  */
 export const SAFETY_RATIO = 0.4;
 export const OWN_COVERAGE_START = 202608;
@@ -31,6 +32,11 @@ export type OwnCoverageRow = {
   status: "falta" | "abaixo" | "ok" | "excesso";
 };
 
+/** Falta restante depois de descontar as remessas desta conta. */
+export function additionalOwnNeed(row: OwnCoverageRow) {
+  return Math.max(0, Math.ceil(-row.after));
+}
+
 export function ownCoverage(months: OwnMonth[], currentKey: number, start = OWN_COVERAGE_START) {
   const ordered = months.filter((m) => m.key >= start && m.key <= currentKey).sort((a, b) => a.key - b.key);
   const current = ordered.find((m) => m.key === currentKey);
@@ -47,7 +53,7 @@ export function ownCoverage(months: OwnMonth[], currentKey: number, start = OWN_
     const last3 = months.filter((m) => m.key <= currentKey).sort((a, b) => b.key - a.key).slice(0, 3);
     const avg3 = last3.length ? last3.reduce((s, m) => s + (m.sold[k] ?? 0), 0) / last3.length : 0;
     const target = Math.ceil(avg3 * SAFETY_RATIO);
-    const need = Math.max(0, Math.ceil(sold + target - prior));
+    const need = Math.max(0, Math.ceil(sold - prior));
     const after = prior + shipped - sold;
     const status: OwnCoverageRow["status"] =
       after < 0 ? "falta" : after < target ? "abaixo" : after > target + Math.max(avg3, 1) ? "excesso" : "ok";

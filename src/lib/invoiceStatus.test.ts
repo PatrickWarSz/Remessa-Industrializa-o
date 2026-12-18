@@ -19,9 +19,9 @@ describe("emissão não é fechamento", () => {
     const actual = ownCoverage([{ key: 202610, sold: { [k]: 100 }, shipped: {} }, { key: 202611, sold: { [k]: 100 }, shipped: {} }], 202611)[0];
     const projection = ownCoverage([{ key: 202610, sold: { [k]: 100 }, shipped: { [k]: 140 } }, { key: 202611, sold: { [k]: 100 }, shipped: {} }], 202611)[0];
     expect(actual?.prior).toBe(-100);
-    expect(actual?.need).toBe(240);
+    expect(actual?.need).toBe(200);
     expect(projection?.prior).toBe(40);
-    expect(projection?.need).toBe(100);
+    expect(projection?.need).toBe(60);
   });
   it("rateio fechado sem confirmação não entra como nota de revenda", () => {
     const allocation: ResaleAllocation = { id: "a", cycle_id: "cycle", model_id: "samba", model_name: "Samba", size: "M", company_id: "cr", company_name: "CR", qty: 100 };

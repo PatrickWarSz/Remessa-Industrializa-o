@@ -749,7 +749,7 @@ function Shipments({
           onClick={() => {
             if (
               confirm(
-                "Ajustar as remessas pela cobertura fiscal?\n\nCada grupo passa a ter só o necessário: vendas do mês + reserva de 40% da média de 3 meses − o que já tem em estoque. Itens com estoque suficiente ficam com 0. Depois use “Arredondar”.",
+                "Ajustar as remessas pela cobertura fiscal?\n\nCada grupo passa a ter só o necessário: vendas do mês − saldo anterior. A reserva é apenas referência e não acrescenta peças. Itens com saldo suficiente ficam com 0. Depois use “Arredondar”, se necessário para fechar kg inteiros de tecido.",
               )
             )
               byCoverage.mutate();

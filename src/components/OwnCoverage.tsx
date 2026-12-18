@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { effectiveQty, int, type Company, type Period, type ProductGroup, type SalesTotal } from "@/lib/domain";
-import { labelKey, ownCoverage, OWN_COVERAGE_START, SAFETY_RATIO, type OwnMonth } from "@/lib/ownCoverage";
+import { additionalOwnNeed, labelKey, ownCoverage, OWN_COVERAGE_START, SAFETY_RATIO, type OwnMonth } from "@/lib/ownCoverage";
 import { RESALE_GROUPS, norm } from "@/lib/resale";
 import { Button } from "@/components/ui/button";
 import { InvoiceConfirmationPanel } from "@/components/InvoiceConfirmationPanel";
@@ -103,7 +103,7 @@ export function OwnCoverage({
 
   const decisionCompanies = [...new Set([...coverage.rows, ...coverage.confirmedRows].map((r) => r.companyId))].map((id) => ({
     id, name: companyName(id),
-    need: coverage.rows.filter((r) => r.companyId === id).reduce((sum, r) => sum + Math.max(0, Math.ceil(r.target - r.after)), 0),
+    need: coverage.rows.filter((r) => r.companyId === id).reduce((sum, r) => sum + additionalOwnNeed(r), 0),
     shortage: coverage.confirmedRows.filter((r) => r.companyId === id).reduce((sum, r) => sum + Math.max(0, -r.after), 0),
     pending: sources.filter((s) => s.companyId === id && !confirmationFor(confirmations, "own", s.sourceId, id)).reduce((sum, s) => sum + s.qty, 0),
   }));
@@ -111,8 +111,8 @@ export function OwnCoverage({
     <div className="space-y-4">
       <section>
         <h2 className="text-lg font-bold">O que fazer agora · {period.label}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Recomendação com vendas e reserva de 40%, descontando as remessas já preparadas.</p>
-        <CoverageNextSteps companies={decisionCompanies} />
+        <p className="mt-1 text-sm text-muted-foreground">Recomendação só para a falta nas vendas, descontando o saldo anterior e as remessas já preparadas. A reserva é apenas referência e não aumenta a remessa.</p>
+        <CoverageNextSteps companies={decisionCompanies} includeReserve={false} />
         <p className="mt-2 text-xs text-muted-foreground">O programa não consulta a SEFAZ nem confirma emissão sozinho.</p>
       </section>
       {pendingQty > 0 && <InvoiceConfirmationPanel sources={sources} records={confirmations} />}
@@ -167,7 +167,7 @@ export function OwnCoverage({
                     <Badge variant="secondary">{view === "confirmed" ? "Coberto na conta confirmada" : "Coberto na previsão"}</Badge>
                   )}
                   {!falta && extra > 0 && (
-                    <span className="ml-2 text-xs text-muted-foreground">reserva sugerida +{int(extra)}</span>
+                    <span className="ml-2 text-xs text-muted-foreground">reserva abaixo da referência em {int(extra)} peças; não gera remessa adicional</span>
                   )}
                 </TableCell>
               </TableRow>
@@ -176,7 +176,7 @@ export function OwnCoverage({
         </TableBody>
       </Table>
       <p className="text-xs text-muted-foreground">
-        Saldo = saldo anterior + {view === "confirmed" ? "notas confirmadas" : "remessas preparadas"} − vendido. Reserva alvo = {Math.round(SAFETY_RATIO * 100)}% da média de 3 meses.
+        Saldo = saldo anterior + {view === "confirmed" ? "notas confirmadas" : "remessas preparadas"} − vendido. Reserva informativa = {Math.round(SAFETY_RATIO * 100)}% da média de 3 meses; não acrescenta peças à remessa.
         É um controle de quantidades, não inventário físico nem validação da SEFAZ. Conta a partir de{" "}
         {String(OWN_COVERAGE_START).slice(4)}/{String(OWN_COVERAGE_START).slice(0, 4)}.
       </p>
